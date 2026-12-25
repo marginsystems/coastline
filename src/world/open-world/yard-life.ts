@@ -9,6 +9,7 @@ import { SHADOW_TAIL, limitShadowTail, shadowDistance } from './canopy-shadows.t
 import { layFlat, padCorners, plane, sheet } from './ground-sheets.ts';
 import { rigidFixture } from './instance-views.ts';
 import { residenceMaterial } from './residence-material.ts';
+import type { CornerBed } from './corner-beds.ts';
 import { tiledBeds } from './yard-borders.ts';
 import { yardForm } from './yard-forms.ts';
 
@@ -85,11 +86,11 @@ function beddedStones(material: THREE.MeshStandardMaterial): void {
   };
 }
 
-function layGround(pieces: readonly YardPiece[], lots: readonly HouseLot[]): { readonly meshes: THREE.Mesh[]; readonly laid: readonly Patch['corners'][] } {
+function layGround(pieces: readonly YardPiece[], lots: readonly HouseLot[], corner: readonly CornerBed[]): { readonly meshes: THREE.Mesh[]; readonly laid: readonly Patch['corners'][] } {
   const slabs = plane(), loose = plane(), tint = new THREE.Color();
   const spread = (ground: Exclude<Patch['ground'], 'slab'>, corners: Patch['corners']): void => layFlat(loose, corners, tint.set(L.loose[ground]), L.loose.metres);
   const patches = pieces.flatMap((piece) => yardPatches(piece).map((patch) => ({ ...patch, tone: piece.tone })));
-  const beds = tiledBeds(lots, patches.map(({ corners }) => corners));
+  const beds = tiledBeds(lots, patches.map(({ corners }) => corners), corner);
   for (const bed of beds) spread('mulch', bed);
   for (const { ground, corners, tone } of patches) {
     if (ground === 'slab') layFlat(slabs, corners, tint.set(L.slab.tint).multiplyScalar(L.slab.tone[0] + L.slab.tone[1] * tone), L.slab.metres);
@@ -105,8 +106,8 @@ function layGround(pieces: readonly YardPiece[], lots: readonly HouseLot[]): { r
   return { meshes, laid: [...patches.map(({ corners }) => corners), ...beds] };
 }
 
-export function buildYardLife(yards: readonly YardPiece[], lots: readonly HouseLot[]): { readonly ground: readonly THREE.Mesh[]; readonly laid: readonly Patch['corners'][]; readonly pieces: THREE.Group; update(x: number, z: number): void } {
-  const ground = layGround(yards, lots), pieces = new THREE.Group(), material = residenceMaterial({ roofs: L.roofs, accents: L.accents });
+export function buildYardLife(yards: readonly YardPiece[], lots: readonly HouseLot[], corner: readonly CornerBed[] = []): { readonly ground: readonly THREE.Mesh[]; readonly laid: readonly Patch['corners'][]; readonly pieces: THREE.Group; update(x: number, z: number): void } {
+  const ground = layGround(yards, lots, corner), pieces = new THREE.Group(), material = residenceMaterial({ roofs: L.roofs, accents: L.accents });
   pieces.name = 'Back yard furniture';
   const pose = new THREE.Matrix4(), paint = new THREE.Color();
   const fills = KINDS.flatMap((kind) => {

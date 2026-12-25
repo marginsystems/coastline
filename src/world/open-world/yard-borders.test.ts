@@ -8,7 +8,7 @@ import { padBounds, YARD_SHAPES } from '../../../sim/world/yard-life.ts';
 import { frontBeds } from './front-beds.ts';
 import { cutAway, ringArea } from './polygon-cut.ts';
 import { SHRUBS } from './setback-foliage.ts';
-import { frontBorder, tiledBeds, yardBeds, YARD_BORDER, yardBorder } from './yard-borders.ts';
+import { cornerBorder, frontBorder, tiledBeds, yardBeds, YARD_BORDER, yardBorder } from './yard-borders.ts';
 import { yardPatches } from './yard-life.ts';
 
 const world = buildWorld(MALIBU), walled = world.houseLots.filter(({ walls }) => walls.length > 0);
@@ -86,7 +86,7 @@ test('front beds are planted at nearly every house, inside the bed and below its
 });
 
 test('the shrub budget covers every garden in reach of any house', () => {
-  const crowns = world.houseLots.flatMap((lot) => [...yardBorder(world, lot), ...frontBorder(world, lot)]).map(({ matrix }) => [matrix.elements[12], matrix.elements[14]] as const);
+  const crowns = world.houseLots.flatMap((lot) => [...yardBorder(world, lot), ...frontBorder(world, lot), ...cornerBorder(world, lot)]).map(({ matrix }) => [matrix.elements[12], matrix.elements[14]] as const);
   const most = Math.max(...world.houseLots.map((lot) => crowns.filter(([x, z]) => Math.hypot(x - lot.x, z - lot.z) <= SHRUBS.end + SHRUBS.step).length));
   assert.ok(most <= SHRUBS.budget, `${most}`);
 });

@@ -1,4 +1,5 @@
 import { houseLotAt } from '../../../sim/world/neighborhoods.ts';
+import { onCornerBed } from './corner-beds.ts';
 import { onGardenPath } from './garden-path.ts';
 import { onParkPath, PARK_PATH } from '../../../sim/world/park-paths.ts';
 import { APRON, harborApron, onApron } from './harbor-paving.ts';
@@ -45,7 +46,7 @@ function cluster() {
 }
 
 export function clearGrass(world: World, x: number, z: number) {
-  if (houseLotAt(world.houseLots, x, z) || onGardenPath(world, x, z) || onParkPath(world.trails, x, z, PARK_PATH.shoulder)) return false;
+  if (houseLotAt(world.houseLots, x, z) || onCornerBed(world, x, z, VERGE.margin) || onGardenPath(world, x, z) || onParkPath(world.trails, x, z, PARK_PATH.shoulder)) return false;
   if (onAnyRoad(world.index, x, z, TOWN.sidewalkWidth - ROADS.kerbWidth + 0.09)) return false;
   if (world.grocery && groceryPaved(world.grocery, x, z, VERGE.margin)) return false;
   if (cityLotPaved(world.cityLots, x, z, VERGE.margin)) return false;

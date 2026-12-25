@@ -7,6 +7,7 @@ import { onParkPath, PARK_PATH } from '../../../sim/world/park-paths.ts';
 import { houseLotAt } from '../../../sim/world/neighborhoods.ts';
 import { nearestRoad } from '../../../sim/world/roads.ts';
 import { blocksNear, rampHeight, sandStartAt, shoreAt, type World } from '../../../sim/world/world.ts';
+import { onCornerBed } from './corner-beds.ts';
 import { onGardenPath } from './garden-path.ts';
 import { APRON, harborApron, onApron } from './harbor-paving.ts';
 import { garageApronDistance } from './town-curbs.ts';
@@ -82,6 +83,7 @@ function prepareGrassBake(world: World, spec: GrassBakeSpec): GrassBakePrep {
 function bakeGrassRow(world: World, spec: GrassBakeSpec, prep: GrassBakePrep, row: number): void {
   const { width, height, minZ, spanZ, cellReach, xs, sandEdges, shoreLimits, halfData, blockSearchReach, garageMaxZReach } = prep;
   const z = minZ + (row / (height - 1)) * spanZ;
+  const cellSpan = Math.max(prep.spanX / (width - 1), spanZ / (height - 1));
   const padEdge = spec.garagePadMargin;
   const rowMounds = world.mounds.filter((m) => Math.abs(z - m.z) < m.rz);
   const rowGarages = world.garages.filter((g) => Math.abs(z - g.z) <= garageMaxZReach);
@@ -117,7 +119,7 @@ function bakeGrassRow(world: World, spec: GrassBakeSpec, prep: GrassBakePrep, ro
       halfData[offset + 1] = 0;
       continue;
     }
-    if (houseLotAt(world.houseLots, x, z) || onGardenPath(world, x, z, cellReach) || (rowTrails.length > 0 && onParkPath(rowTrails, x, z, PARK_PATH.shoulder))) {
+    if (houseLotAt(world.houseLots, x, z) || onCornerBed(world, x, z, cellSpan) || onGardenPath(world, x, z, cellReach) || (rowTrails.length > 0 && onParkPath(rowTrails, x, z, PARK_PATH.shoulder))) {
       halfData[offset + 1] = 0;
       continue;
     }

@@ -17,6 +17,7 @@ import { buildParkedCars } from './residence-cars.ts';
 import { rigidFixture } from './instance-views.ts';
 import { residenceMaterial, setResidenceNight } from './residence-material.ts';
 import { RESIDENCE_LOOKS, residenceGeometry } from './residence-models.ts';
+import { cornerBeds } from './corner-beds.ts';
 import { buildYardLife } from './yard-life.ts';
 
 export const RESIDENCES = {
@@ -98,7 +99,7 @@ export interface Residences {
   refreshParkedCars(x: number, z: number): void;
 }
 
-export function buildResidences(world: Pick<World, 'houseLots' | 'scenery'>): Residences {
+export function buildResidences(world: Pick<World, 'houseLots' | 'scenery' | 'blocks' | 'index'>): Residences {
   const lots = world.houseLots, group = new THREE.Group(), houses = new THREE.Group();
   group.name = 'Malibu neighborhoods';
   houses.name = 'Neighborhood houses';
@@ -155,7 +156,7 @@ export function buildResidences(world: Pick<World, 'houseLots' | 'scenery'>): Re
     }
   }
   const time: THREE.IUniform<number> = { value: 0 };
-  const turf = tiledLawns(lots), yards = buildYards(lots, turf, time), life = buildYardLife(world.scenery.yards, lots);
+  const turf = tiledLawns(lots), yards = buildYards(lots, turf, time), life = buildYardLife(world.scenery.yards, lots, [...cornerBeds(world).values()].flat());
   yards.add(...life.ground);
   const box = ({ minX, maxX, minZ, maxZ }: Bounds): Spot[] => [[minX, minZ], [maxX, minZ], [maxX, maxZ], [minX, maxZ]];
   const paved = lots.flatMap(({ drive, path, pool, solids, walls, hedges, fittings }) => [

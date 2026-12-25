@@ -5,6 +5,7 @@ import { blocksNear, obstaclesNear, type World } from '../../../sim/world/world.
 import { padBounds, YARD_LIFE, YARD_SHAPES, yardFrame } from '../../../sim/world/yard-life.ts';
 import { groundLift } from '../ground-layers.ts';
 import { between, seededRandom, type Random } from '../random.ts';
+import { cornerBeds, type CornerBed } from './corner-beds.ts';
 import { frontBeds } from './front-beds.ts';
 import { cutAway, type Spot } from './polygon-cut.ts';
 import type { Crown } from './setback-planting.ts';
@@ -27,6 +28,7 @@ export const YARD_BORDER = {
   reach: 1.05,
   kinds: [0, 3, 0, 1, 2, 0, 1, 3],
   front: { seed: 7703, pitch: [0.62, 0.84], gap: 0.04, run: [2, 5], width: [0.6, 0.78], least: 0.66, wander: 0.14, kinds: [2, 0, 3, 1, 2, 3, 0, 2] },
+  corner: { seed: 52291, pitch: [0.86, 1.2], gap: 0.06, run: [2, 5], width: [0.62, 0.82], wander: 0.1, kinds: [0, 2, 3, 0, 1, 2, 3, 0] },
 } as const;
 
 const B = YARD_BORDER;
@@ -54,10 +56,10 @@ const around = (ring: readonly Spot[]): Bounds => {
   return { minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs) };
 };
 
-export function tiledBeds(lots: readonly HouseLot[], laid: readonly (readonly Spot[])[]): Spot[][] {
+export function tiledBeds(lots: readonly HouseLot[], laid: readonly (readonly Spot[])[], corner: readonly CornerBed[] = []): Spot[][] {
   const paved = lots.flatMap(({ drive, path }) => [drive, path].flatMap((pad) => pad ? [corners(padBounds(pad))] : []));
   const taken = [...paved, ...laid].map((ring) => ({ ring, bounds: around(ring) }));
-  return lots.flatMap((lot) => [...yardBeds(lot), ...frontBeds(lot).map(({ bounds }) => bounds)]).flatMap((bed) => {
+  return [...lots.flatMap((lot) => [...yardBeds(lot), ...frontBeds(lot).map(({ bounds }) => bounds)]), ...corner.map(({ bounds }) => bounds)].flatMap((bed) => {
     let pieces = [corners(bed)];
     for (const { ring, bounds } of taken) if (boundsTouch(bed, bounds, 0)) pieces = pieces.flatMap((piece) => cutAway(piece, ring));
     taken.push({ ring: corners(bed), bounds: bed });
@@ -115,4 +117,9 @@ export function frontBorder(world: World, lot: HouseLot): Crown[] {
     const sill = beds[i]?.sill ?? 0;
     return [sill * B.front.least, sill];
   });
+}
+
+export function cornerBorder(world: World, lot: HouseLot): Crown[] {
+  const beds = cornerBeds(world).get(lot) ?? [], random = seededRandom(Math.round(lot.x * 61) ^ Math.round(lot.z * 37) ^ B.corner.seed);
+  return plantBeds(world, lot, beds.map(({ bounds }) => bounds), B.corner, random, (i) => beds[i]?.tall ?? B.low);
 }

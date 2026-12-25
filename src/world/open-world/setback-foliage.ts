@@ -8,12 +8,12 @@ import { wallBed, WALL_REACH } from './wall-bed.ts';
 import { canyonBeds, inlandBeds, northBeds } from './canyon-beds.ts';
 import { sprayAtlas } from './coastal-sprays.ts';
 import { coastalCrown, setbackBed, type Rail, type Crown } from './setback-planting.ts';
-import { frontBorder, yardBorder } from './yard-borders.ts';
+import { cornerBorder, frontBorder, yardBorder } from './yard-borders.ts';
 import { swaysWithin } from './canopy-shadows.ts';
 import { rigidFixture } from './instance-views.ts';
 
 export const SHRUBS = {
-  budget: 1800, end: 118, fade: 84, step: 12, offset: 8, threshold: 0.29, swayBounds: 1.2,
+  budget: 2000, end: 118, fade: 84, step: 12, offset: 8, threshold: 0.29, swayBounds: 1.2,
   lean: 0.057, bendStart: 0.91, bendEnd: 2.7, leaf: 0.81, name: 'Coastal shrub beds',
 } as const;
 
@@ -118,7 +118,7 @@ export function setbackFoliage(world: World, palms: readonly Crown[] = []) {
         if (Math.hypot(Math.max(minX - x, 0, x - maxX), Math.max(minZ - z, 0, z - maxZ)) > SHRUBS.end + SHRUBS.step) continue;
         let bed = yards.get(lot);
         if (!bed) {
-          bed = [...yardBorder(world, lot), ...frontBorder(world, lot)];
+          bed = [...yardBorder(world, lot), ...frontBorder(world, lot), ...cornerBorder(world, lot)];
           yards.set(lot, bed);
         }
         collect(bed, x, z);
