@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import { HEDGE_BARE_GLSL, HEDGE_LEAVES, HEDGE_VIEWER } from './hedge-leaves.ts';
 import { SKIN } from './residence-draft.ts';
+import { RESIDENCE_ROOM_GLSL } from './residence-rooms.ts';
 
 export const RESIDENCE_FINISH = {
   roughness: 0.88,
   litShare: 0.52,
-  windowGlow: 1.35,
   lampGlow: 3.2,
   palette: 4,
 } as const;
@@ -29,6 +29,7 @@ float skinNoise(vec2 p) {
   return mix(mix(skinHash(i), skinHash(i + vec2(1.0, 0.0)), f.x), mix(skinHash(i + vec2(0.0, 1.0)), skinHash(i + 1.0), f.x), f.y);
 }
 float skinFade(float period, float foot) { return 1.0 - smoothstep(0.22, 0.75, foot / period); }
+float skinLip(float t, float period, float foot) { return (1.0 - t) * smoothstep(0.0, max(0.08, 2.5 * foot / period), t); }
 vec3 skinPattern(vec2 p, float foot) {
   float broad = skinNoise(p * 0.55 + vSkinSeed * 41.0) * 0.6 + skinNoise(p * 2.3 + vSkinSeed * 17.0) * 0.4;
   if (${is('stucco')}) {
@@ -38,7 +39,7 @@ vec3 skinPattern(vec2 p, float foot) {
   if (${is('lap')}) {
     float y = p.y / 0.18, t = fract(y), near = skinFade(0.18, foot);
     float board = skinHash(vec2(floor(y), floor(p.x / 3.6 + skinHash(vec2(floor(y), 3.0)) * 5.0)));
-    return vec3((1.0 - t) * 0.016 * near, mix(0.95, (0.94 + 0.08 * board) * (1.0 - 0.34 * smoothstep(0.86, 0.99, t)), near) * (0.97 + 0.05 * broad), 0.0);
+    return vec3(skinLip(t, 0.18, foot) * 0.016 * near, mix(0.95, (0.94 + 0.08 * board) * (1.0 - 0.34 * smoothstep(0.86, 0.99, t)), near) * (0.97 + 0.05 * broad), 0.0);
   }
   if (${is('batten')}) {
     float t = abs(fract(p.x / 0.42) - 0.5) * 2.0, near = skinFade(0.42, foot);
@@ -49,13 +50,13 @@ vec3 skinPattern(vec2 p, float foot) {
     float row = floor(p.y / 0.2), t = fract(p.y / 0.2), near = skinFade(0.22, foot);
     float x = p.x / 0.27 + skinHash(vec2(row, 1.7)) * 7.0, tab = skinHash(vec2(floor(x), row));
     float gap = smoothstep(0.02, 0.09, fract(x)) * smoothstep(0.0, 0.14, t);
-    return vec3((1.0 - t) * 0.014 * near, mix(0.86, (0.68 + 0.36 * tab) * mix(0.55, 1.0, gap), near) * (0.9 + 0.2 * broad), 0.0);
+    return vec3(skinLip(t, 0.2, foot) * 0.014 * near, mix(0.86, (0.68 + 0.36 * tab) * mix(0.55, 1.0, gap), near) * (0.9 + 0.2 * broad), 0.0);
   }
   if (${is('barrel')}) {
     float col = p.x / 0.27, row = floor(p.y / 0.4), t = fract(p.y / 0.4), near = skinFade(0.27, foot);
     float across = abs(fract(col) - 0.5) * 2.0, dome = sqrt(max(0.0, 1.0 - across * across));
     float tile = skinHash(vec2(floor(col), row + vSkinSeed * 9.0));
-    return vec3((dome * 0.07 + (1.0 - t) * 0.018) * near, mix(0.78, (0.72 + 0.4 * tile) * mix(0.42, 1.0, smoothstep(0.0, 0.55, dome)) * mix(0.66, 1.0, smoothstep(0.0, 0.09, t)), near) * (0.92 + 0.14 * broad), 0.0);
+    return vec3((dome * 0.07 + skinLip(t, 0.4, foot) * 0.018) * near, mix(0.78, (0.72 + 0.4 * tile) * mix(0.42, 1.0, smoothstep(0.0, 0.55, dome)) * mix(0.66, 1.0, smoothstep(0.0, 0.09, t)), near) * (0.92 + 0.14 * broad), 0.0);
   }
   if (${is('seam')}) {
     float t = abs(fract(p.x / 0.45) - 0.5) * 2.0, near = skinFade(0.45, foot);
@@ -93,7 +94,7 @@ vec3 skinBump(vec3 point, vec3 normal, float height, float side) {
   vec3 slope = sign(area) * (dFdx(height) * r1 + dFdy(height) * r2);
   return normalize(abs(area) * normal - slope);
 }
-`;
+${RESIDENCE_ROOM_GLSL}`;
 
 export interface ResidencePalette {
   readonly roofs: readonly number[];
@@ -149,6 +150,7 @@ float skinFoot = max(skinStep.x, skinStep.y);
 vec3 skinLook = skinPattern(vSkinPoint, skinFoot);
 diffuseColor.rgb *= skinLook.y;
 float skinGlass = 0.0, skinGlow = 0.0;
+vec3 skinRoom = vec3(0.0);
 if (${is('glow')}) skinGlow = 1.0;
 if (${is('glass')}) {
   vec2 grid = fract(vSkinPoint * vSkin.zw);
@@ -156,7 +158,9 @@ if (${is('glass')}) {
   vec2 edge = min(grid, 1.0 - grid);
   float mullion = 1.0 - min(smoothstep(bar.x * 0.5, bar.x, edge.x), smoothstep(bar.y * 0.5, bar.y, edge.y));
   skinGlass = 1.0 - mullion;
-  float curtain = smoothstep(0.34, 0.3, abs(abs(vSkinPoint.x - 0.5) - 0.5) + 0.12 * skinHash(vec2(vSkinSeed, vSkin.z)));
+  float home = skinHash(vec2(vSkinSeed * 913.0, floor(vSkin.y + 0.5))), windowSeed = skinHash(vec2(vSkinSeed * 377.0, floor(vSkin.y + 0.5) + 0.5));
+  float curtain = homeClosed(windowSeed) ? 1.0 : smoothstep(0.34, 0.3, abs(abs(vSkinPoint.x - 0.5) - 0.5) + 0.12 * skinHash(vec2(vSkinSeed, vSkin.z)));
+  if (uResidenceNight > 0.0 && home < ${RESIDENCE_FINISH.litShare.toFixed(2)}) skinRoom = homeWindow(vSkinPoint, -dFdx(vViewPosition), -dFdy(vViewPosition), dFdx(vSkinPoint), dFdy(vSkinPoint), normalize(-vViewPosition), windowSeed, curtain, skinFoot);
   vec3 room = mix(vec3(0.035, 0.045, 0.055), vec3(0.17, 0.165, 0.15), curtain * 0.8);
   diffuseColor.rgb = mix(diffuseColor.rgb, room, skinGlass);
 }`)
@@ -165,9 +169,7 @@ roughnessFactor = mix(clamp(roughnessFactor + skinLook.z, 0.05, 1.0), 0.07, skin
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 normal = skinBump(-vViewPosition, normal, skinLook.x, faceDirection);`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-float skinHome = step(skinHash(vec2(vSkinSeed * 913.0, floor(vSkin.y + 0.5))), ${RESIDENCE_FINISH.litShare.toFixed(2)});
-float skinWarm = mix(0.55, 1.0, smoothstep(1.1, 0.1, vSkinPoint.y));
-totalEmissiveRadiance += vec3(1.0, 0.72, 0.42) * skinGlass * skinHome * skinWarm * uResidenceNight * ${RESIDENCE_FINISH.windowGlow.toFixed(2)};
+totalEmissiveRadiance += skinRoom * skinGlass * uResidenceNight;
 totalEmissiveRadiance += vColor.rgb * skinGlow * (0.12 + uResidenceNight * ${RESIDENCE_FINISH.lampGlow.toFixed(2)});`);
   };
   return material;
