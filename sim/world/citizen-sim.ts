@@ -7,7 +7,7 @@ import { junctionStops } from './traffic-junction.ts';
 import { motionBlocked, yieldToParking } from './traffic-clearance.ts';
 import { M } from '../dmath.ts';
 import { advanceCitizenMood, createBaselineMood, isBaselineMemory, moodBehaviorOf, recordCitizenInterruption } from './citizen-mood.ts';
-import { refreshParking, stationaryUsers } from './traffic-occupancy.ts';
+import { refreshParking, splitTraffic, stationaryUsers } from './traffic-occupancy.ts';
 import { citizenUsers, indexTraffic, TRAFFIC_PLAN, type RoadUser } from './road-users.ts';
 import { sampleStrollLoop } from './citizen-parking.ts';
 import {
@@ -27,7 +27,7 @@ import {
   computeRouteDriveCommand, dampDamagedCar, applyCitizenImpulseToBody, computeRouteCornerSpeed, resolveCitizenToCitizenContacts,
   stepWreckedCitizenVehicle,
 } from './citizen-drive.ts';
-import { computeParkingManeuverCommand } from './citizen-maneuver.ts';
+import { computeParkingManeuverCommand, waitsToLeave, waysOut } from './citizen-maneuver.ts';
 import {
   buildPedestrianSpatialGrid,
   CITIZEN_OBS_SIZE,
@@ -192,10 +192,12 @@ function stepActiveAgent(
 
   if (isParkingManeuverPhase(agent.phase) && agent.inVehicle) {
     const basePlan = computeParkingManeuverCommand(agent.profile, agent.phase, agent, isReserved ? 0 : CITIZENS.drivewaySpeedMs, dt);
-    const blocked = isReserved || motionBlocked(agent, basePlan.cmd, users);
-    const plan = blocked ? computeParkingManeuverCommand(agent.profile, agent.phase, agent, 0, dt) : basePlan;
+    const waiting = waitsToLeave(agent, sim.active.values());
+    const free = isReserved || waiting ? undefined : waysOut(basePlan, agent).find(({ cmd }) => !motionBlocked(agent, cmd, users));
+    const blocked = !free;
+    const plan = free ?? computeParkingManeuverCommand(agent.profile, agent.phase, agent, 0, dt);
 
-    if (!isReserved && blocked) {
+    if (!isReserved && !waiting && blocked) {
       agent.blockedSeconds += dt;
       if (agent.blockedSeconds >= behavior.hornPatienceSeconds && agent.hornCooldown <= 0) {
         const aggressive = behavior.moodTag === 'aggressive' || behavior.hornTendency > 0.65;
@@ -365,11 +367,12 @@ export function stepCitizens(
     refreshParking(sim, observers, CITIZEN_SIM.despawnRadius);
   }
 
-  const vehicleGrid = buildVehicleSpatialGrid(sim.active);
+  const { moving, waiting } = splitTraffic(sim.active);
+  const vehicleGrid = buildVehicleSpatialGrid(moving);
   const pedGrid = buildPedestrianSpatialGrid(sim.active);
-  const lookup = indexTraffic([...obstacles, ...citizenUsers(sim.active.values()), ...stationaryUsers(sim.parked, sim.activeVehicleIds)]);
+  const lookup = indexTraffic([...obstacles, ...citizenUsers(moving.values()), ...stationaryUsers(sim.parked, sim.activeVehicleIds), ...waiting]);
   const vehicleBoxes: WalkerVehicleObstacle[] = [];
-  buildVehicleBoxesFromAgents(sim.active, vehicleBoxes);
+  buildVehicleBoxesFromAgents(moving, vehicleBoxes);
   const crowd = crowdOf(sim.active.values());
   sim.lab?.commands.clear();
   const stops = sim.lab?.direct ? new Set<number>() : junctionStops(world, sim.active.values());

@@ -27,7 +27,13 @@ export const CITIZEN_MANEUVER = {
   maxLookahead: 6.2,
   maxSteerManeuver: CITIZEN_DRIVE.maxSteer,
   timeoutSeconds: 11.0,
+  leavingGap: 18,
+  leavingSeconds: 4,
+  leavingLaneSide: 6,
+  straightFrom: 0.2,
 } as const;
+
+const LEAVING: readonly CitizenPhaseKind[] = ['backing-out', 'leaving-work-parking', 'leaving-leisure-parking'];
 
 export interface ManeuverBodyView {
   readonly x: number;
@@ -37,11 +43,48 @@ export interface ManeuverBodyView {
   readonly transitionProgress: number;
 }
 
+export interface LeavingCarView {
+  readonly id: number;
+  readonly profile: CitizenProfile;
+  readonly phase: CitizenPhaseKind;
+  readonly x: number;
+  readonly z: number;
+  readonly yaw: number;
+  readonly speed: number;
+  readonly inVehicle: boolean;
+  readonly wrecked: boolean;
+  readonly transitionProgress: number;
+}
+
+export function isStillInSpace({ phase, inVehicle, transitionProgress }: Pick<LeavingCarView, 'phase' | 'inVehicle' | 'transitionProgress'>): boolean {
+  return inVehicle && transitionProgress === 0 && LEAVING.includes(phase);
+}
+
+export function waitsToLeave(car: LeavingCarView, others: Iterable<LeavingCarView>): boolean {
+  if (!isStillInSpace(car)) return false;
+  const { homeRoadYaw, workPark, leisurePark } = car.profile;
+  const laneYaw = car.phase === 'backing-out' ? homeRoadYaw : car.phase === 'leaving-work-parking' ? workPark.roadYaw : leisurePark.roadYaw;
+  const fx = M.sin(laneYaw), fz = M.cos(laneYaw);
+  for (const other of others) {
+    if (other.id === car.id || !other.inVehicle || other.wrecked || isStillInSpace(other)) continue;
+    const dx = car.x - other.x, dz = car.z - other.z;
+    const ahead = dx * fx + dz * fz, side = Math.abs(dx * fz - dz * fx);
+    const comes = M.cos(other.yaw - laneYaw) > 0 && ahead > 0 && side < CITIZEN_MANEUVER.leavingLaneSide;
+    if (M.hypot(dx, dz) < Math.max(CITIZEN_MANEUVER.leavingGap, comes ? other.speed * CITIZEN_MANEUVER.leavingSeconds : 0)) return true;
+  }
+  return false;
+}
+
 export interface ManeuverPlanStep {
   readonly cmd: CitizenDriveCommand;
   readonly progress: number;
   readonly done: boolean;
   readonly checkYaw: number;
+}
+
+export function waysOut(plan: ManeuverPlanStep, { phase, transitionProgress }: Pick<LeavingCarView, 'phase' | 'transitionProgress'>): readonly ManeuverPlanStep[] {
+  if (!LEAVING.includes(phase) || transitionProgress < CITIZEN_MANEUVER.straightFrom) return [plan];
+  return [plan, { ...plan, cmd: { ...plan.cmd, steer: 0 } }];
 }
 
 function purePursuitSteer(

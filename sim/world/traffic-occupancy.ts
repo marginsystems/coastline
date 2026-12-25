@@ -1,3 +1,4 @@
+import { isStillInSpace, type LeavingCarView } from './citizen-maneuver.ts';
 import type { CitizenSim } from './citizen-state.ts';
 import { collectParkedDestinationCars, type ParkedDestinationCar } from './citizen-steps.ts';
 import type { CitizenCarLocation, ObserverPoint } from './citizens.ts';
@@ -17,6 +18,17 @@ export function refreshParking(sim: CitizenSim, observers: readonly ObserverPoin
       sim.parked.push({ ...vehicleUser({ ...car, speed: 0 }), parked: true, id: car.citizenId });
     }
   }
+}
+
+export function splitTraffic<T extends Omit<LeavingCarView, 'profile'>>(active: ReadonlyMap<number, T>): { moving: Map<number, T>; waiting: RoadUser[] } {
+  const moving = new Map(active);
+  const waiting: RoadUser[] = [];
+  for (const agent of active.values()) {
+    if (!isStillInSpace(agent)) continue;
+    moving.delete(agent.id);
+    waiting.push({ ...vehicleUser(agent), parked: true, id: agent.id });
+  }
+  return { moving, waiting };
 }
 
 export function stationaryUsers(parked: readonly RoadUser[], active: ReadonlySet<number>): RoadUser[] {

@@ -13,6 +13,7 @@ const CHECK = {
   interval: 0.1,
   reach: 12,
   stopMargin: 0.35,
+  slidingOverlap: 0.002,
 } as const;
 
 export function motionBlocked(a: MaterializedCitizen, cmd: DriveCommand, users: readonly RoadUser[], maxSpeed: number = CITIZENS.drivewaySpeedMs) {
@@ -29,7 +30,7 @@ export function motionBlocked(a: MaterializedCitizen, cmd: DriveCommand, users: 
       const hit = projectedHit(body.x, body.z, body.yaw, VEHICLES.sedan, b, t, pad);
       if (!hit) continue;
       const current = projectedHit(a.x, a.z, a.yaw, VEHICLES.sedan, b, 0, pad);
-      if (!current || hit.overlap >= current.overlap || b.pedestrian) return true;
+      if (!current || hit.overlap > current.overlap + CHECK.slidingOverlap || b.pedestrian) return true;
     }
   }
   return false;
