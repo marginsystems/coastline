@@ -10,7 +10,7 @@ import { buildWorld } from './world.ts';
 const LEAVING: readonly CitizenPhaseKind[] = ['backing-out', 'leaving-work-parking', 'leaving-leisure-parking'];
 const DRIVE = { x: 0, z: 120, metresPerSecond: 18, seconds: 25, startMinute: 495 } as const;
 
-test('no car is created on the road in front of a driving player, and a player who was just moved finds a full street', () => {
+test('no car is created on the road in front of a driving player, and the street is full at once after a move or a restart', () => {
   const world = buildWorld(MALIBU);
   const sim = createCitizenSimFromRegistry(buildCitizenWorld(world), townCrossings(world));
   let before = new Set<number>(), created = 0;
@@ -31,5 +31,10 @@ test('no car is created on the road in front of a driving player, and a player w
   const nearby = (): number => [...sim.active.values()].filter((agent) => agent.inVehicle && minObserverDistance(agent.x, agent.z, [moved]) < 150).length;
   assert.equal(nearby(), 0);
   stepCitizens(sim, world, DRIVE.startMinute + DRIVE.seconds, 10 + DRIVE.seconds, 0.25, [moved]);
-  assert.ok(nearby() > 0, 'cars are there at once after the player was moved');
+  const full = nearby();
+  assert.ok(full > 0, 'cars are there at once after the player was moved');
+  sim.active.clear();
+  sim.activeVehicleIds.clear();
+  stepCitizens(sim, world, DRIVE.startMinute + DRIVE.seconds + 0.25, 10.25 + DRIVE.seconds, 0.25, [moved]);
+  assert.ok(nearby() >= full - 2, `${nearby()} of ${full} cars came back in the same place after the town was cleared`);
 });
