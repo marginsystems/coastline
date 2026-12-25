@@ -167,6 +167,24 @@ test('wrecking a police cruiser kills and ragdoll-launches seated officers while
   assert.equal(passenger.player.alive, true, 'officer already on foot outside must remain alive');
 });
 
+test('officers who are outside when their cruiser blows up keep chasing and shooting', () => {
+  const { sim, p, cop, crew, stand } = shootout();
+  Object.assign(cop, { mode: 'wrecked', health: 0, wreckSeconds: 0 });
+  stand(SCENE.x, SCENE.z + 22);
+  const gaps = () => crew().map((a) => Math.hypot(a.player.x - p.x, a.player.z - p.z));
+  const before = gaps();
+  let shots = 0;
+  for (let i = 0; i < 8 * sim.tickHz; i++) {
+    Object.assign(p, { hp: MOVE.maxHp, shield: MOVE.maxShield, alive: true, ragdoll: null });
+    sim.police.heat.level = 1;
+    const events = sim.step(new Map([[1, { b: BTN.ACTIVE, yaw: Math.PI, pitch: 0 }]]));
+    shots += events.filter((e) => e.kind === 'shot' && crew().some((a) => a.id === e.actorId)).length;
+  }
+  assert.ok(crew().length === 2 && crew().every((a) => a.player.alive));
+  assert.ok(shots > 6, `only ${shots} shots after the explosion`);
+  gaps().forEach((gap, i) => assert.ok(gap < (before[i] ?? 0) - 5, `officer ${i} is still ${gap.toFixed(1)} m away`));
+});
+
 test('ramming a police cruiser off-center transfers momentum and angular spinout', () => {
   const sim = createCoastlineSim({ seed: 99, startInCar: true });
   const heroVeh = sim.vehicles[0];
