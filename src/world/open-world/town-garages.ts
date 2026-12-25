@@ -7,6 +7,7 @@ import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { boxes, type BoxPlacement } from '../coast/ribbon.ts';
 import { MASONRY_TILE, townMasonry } from './town-masonry.ts';
 import { radialGlowTexture } from '../textures.ts';
+import { garageWallPieces, type GarageBatch } from './garage-walls.ts';
 import { garageWall, STREET_EDGE } from './town-curbs.ts';
 import { groundLift, onGround } from '../ground-layers.ts';
 
@@ -45,6 +46,8 @@ const GARAGE = {
     conduit: [0.08, 0.96, 0.13],
     conduitPoint: [0.39, 0.49, 0.06],
   },
+  windowGlow: 0xffd9a0,
+  windowNight: 0.34,
   signEmissiveDay: 0.14,
   signEmissiveNight: 0.88,
   padColour: [0.14, 0.106, 0.058],
@@ -114,17 +117,18 @@ function garageSignTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-type Batch = 'masonry' | 'concrete' | 'steel' | 'rubber';
 type Part = BoxPlacement & { readonly tint: number };
-type Parts = Record<Batch, Part[]>;
+type Parts = Record<GarageBatch, Part[]>;
 type GarageWall = ReturnType<typeof garageWall>;
 
-function garageParts(garage: Garage, wall: GarageWall, index: number, parts: Parts): void {
+const emptyParts = (): Parts => ({ masonry: [], concrete: [], steel: [], rubber: [], glass: [] });
+
+function garageParts(garage: Garage, wall: GarageWall, index: number, parts: Parts, dressing: Parts): void {
   const [width, height] = GARAGE.opening;
   const { x, z, yaw, span, depth } = wall;
   const normalX = Math.sin(yaw), normalZ = Math.cos(yaw);
-  const add = (batch: Batch, u: number, y: number, v: number, size: Part['size'], tint: number): void => {
-    parts[batch].push({ x: x + u * normalZ + v * normalX, z: z - u * normalX + v * normalZ, y, yaw, size, tint });
+  const add = (batch: GarageBatch, u: number, y: number, v: number, size: Part['size'], tint: number, into: Parts = parts): void => {
+    into[batch].push({ x: x + u * normalZ + v * normalX, z: z - u * normalX + v * normalZ, y, yaw, size, tint });
   };
   const f = GARAGE.finish;
   const masonry = f.wall[index % f.wall.length] ?? f.wall[0];
@@ -167,6 +171,7 @@ function garageParts(garage: Garage, wall: GarageWall, index: number, parts: Par
   add('steel', service, mainsY, mainsZ, mains, f.service);
   add('steel', service, placardY, placardZ, placard, f.placard);
   add('steel', service + conduitPoint[0], conduitPoint[1], conduitPoint[2], conduit, f.rust);
+  for (const { batch, u, y, v, size, tint } of garageWallPieces(span, depth, shellHeight)) add(batch, u, y, v, size, tint === 'wall' ? masonry : tint, dressing);
   const lampY = shellHeight - GARAGE.signTopGap + GARAGE.signSize[1] / 2 + 0.34;
   for (const lu of [-3.4, 0, 3.4]) {
     add('steel', lu, lampY, 0.28, [0.06, 0.06, 0.56], f.metal);
@@ -177,7 +182,7 @@ function garageParts(garage: Garage, wall: GarageWall, index: number, parts: Par
 export function buildGarages(world: World) {
   const group = new THREE.Group();
   const overlays: THREE.Object3D[] = [];
-  const parts: Parts = { masonry: [], concrete: [], steel: [], rubber: [] };
+  const parts = emptyParts(), dressing = emptyParts();
   const padGeometry = new THREE.PlaneGeometry(GARAGE.padMetres, GARAGE.padMetres).rotateX(-Math.PI / 2);
   const padMaterial = new THREE.MeshBasicMaterial({ map: radialGlowTexture(), color: new THREE.Color().setRGB(...GARAGE.padColour), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
   const signGeometry = new THREE.PlaneGeometry(...GARAGE.signSize);
@@ -194,7 +199,7 @@ export function buildGarages(world: World) {
   const bulbMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 1.85, 1.15) });
   for (const [index, garage] of world.garages.entries()) {
     const wall = garageWall(garage);
-    garageParts(garage, wall, index, parts);
+    garageParts(garage, wall, index, parts, dressing);
     const glow = onGround(new THREE.Mesh(padGeometry, padMaterial), 'contact');
     glow.name = 'Malibu garage light pad';
     glow.position.set(garage.x, STREET_EDGE.apronY + GARAGE.sillRise + groundLift('contact'), garage.z);
@@ -227,28 +232,35 @@ export function buildGarages(world: World) {
     });
     group.add(posts);
   }
-  const materials: Record<Batch, THREE.Material> = {
+  const glass = new THREE.MeshStandardMaterial({ roughness: 0.16, metalness: 0.42, emissive: GARAGE.windowGlow });
+  const materials: Record<GarageBatch, THREE.Material> = {
     masonry: townMasonry(MASONRY_TILE.brick, 'brick'),
     concrete: townMasonry(MASONRY_TILE.stucco, 'stucco'),
     steel: new THREE.MeshStandardMaterial({ metalness: 0.36, roughness: 0.65 }),
     rubber: new THREE.MeshStandardMaterial({ roughness: 0.92 }),
+    glass,
   };
   const tint = new THREE.Color();
-  for (const key of Object.keys(parts) as Batch[]) {
-    const mesh = boxes(parts[key], materials[key]);
-    parts[key].forEach((part, index) => mesh.setColorAt(index, tint.setHex(part.tint)));
+  const place = (from: Parts, key: GarageBatch): THREE.InstancedMesh => {
+    const mesh = boxes(from[key], materials[key]);
+    from[key].forEach((part, index) => mesh.setColorAt(index, tint.setHex(part.tint)));
     mesh.computeBoundingBox();
     mesh.computeBoundingSphere();
     mesh.frustumCulled = true;
-    mesh.receiveShadow = true;
-    mesh.name = `Malibu garage ${key}`;
-    group.add(buildingSunSource(mesh));
+    mesh.castShadow = mesh.receiveShadow = true;
+    group.add(mesh);
+    return mesh;
+  };
+  for (const key of Object.keys(parts) as GarageBatch[]) {
+    if (parts[key].length > 0) buildingSunSource(place(parts, key)).name = `Malibu garage ${key}`;
+    if (dressing[key].length > 0) place(dressing, key).name = `Malibu garage dressing ${key}`;
   }
   return {
     group, overlays,
     setLight(day: number): void {
       moving.update();
       signMaterial.emissiveIntensity = lerp(GARAGE.signEmissiveNight, GARAGE.signEmissiveDay, day);
+      glass.emissiveIntensity = lerp(GARAGE.windowNight, 0, day);
       bulbMat.color.setRGB(lerp(2.8, 1.5, day), lerp(2.1, 1.25, day), lerp(1.25, 0.85, day));
       padMaterial.opacity = lerp(GARAGE.padNightOpacity, GARAGE.padDayOpacity, day);
     },
