@@ -28,6 +28,9 @@ export interface Cop {
   plan?: PursuitPlan;
   pursuingLocal?: boolean;
   deployed?: boolean;
+  crewless?: boolean;
+  watched?: boolean;
+  relief?: boolean;
   empStallSeconds?: number;
   structure?: Chassis;
   readonly id: number;
@@ -200,6 +203,17 @@ function snapPrevious(cop: Cop): void {
   cop.prevYaw = cop.yaw;
 }
 
+const isReinforcement = (cop: Cop, world: World): boolean => cop.id > world.map.patrols.length;
+
+function inSight(cop: Cop, world: World, player: { readonly x: number; readonly z: number }, level: number): boolean {
+  if (cop.watched !== undefined) return cop.watched;
+  const range = sightRange(level);
+  if (Math.hypot(cop.x - player.x, cop.z - player.z) <= range) return true;
+  if (isReinforcement(cop, world)) return false;
+  const home = roadSample(cop.home.road, roadIndexAt(cop.home.road, cop.home.s));
+  return Math.hypot(home.x - player.x, home.z - player.z) <= range;
+}
+
 function makeCop(police: Police, road: Road, s: number, dir: 1 | -1): Cop {
   const cop: Cop = {
     id: police.nextId++, x: 0, z: 0, yaw: 0, prevX: 0, prevZ: 0, prevYaw: 0, speed: POLICE.patrolSpeed, slip: 0, mode: 'patrol', road, s, dir, health: POLICE.health,
@@ -253,17 +267,17 @@ export function clearHeat(police: Police, world: World, player: { x: number; z: 
   resetPursuitTactics(police.tactics);
   for (const cop of police.cops) {
     if (cop.mode !== 'chase') continue;
-    const home = roadSample(cop.home.road, roadIndexAt(cop.home.road, cop.home.s));
-    const unseen = Math.hypot(cop.x - player.x, cop.z - player.z) > sightRange(0) && Math.hypot(home.x - player.x, home.z - player.z) > sightRange(0);
-    if (unseen && !cop.deployed) sendHome(cop);
-    else cop.mode = 'returning';
+    if (cop.deployed || inSight(cop, world, player, 0)) cop.mode = 'returning';
+    else sendHome(cop);
   }
   police.cops.splice(0, police.cops.length, ...police.cops.filter((cop) => cop.id <= world.map.patrols.length || cop.mode === 'returning' || cop.mode === 'wrecked'));
 }
 
 function sendHome(cop: Cop): void {
-  if (cop.mode === 'wrecked') cop.structure = createChassis('cruiser');
-  cop.deployed = false;
+  if (cop.mode === 'wrecked' || cop.crewless) cop.structure = createChassis('cruiser');
+  cop.deployed = cop.crewless = false;
+  cop.relief = true;
+  cop.wreckSeconds = 0;
   delete cop.plan;
   cop.mode = 'patrol';
   cop.road = cop.home.road;
@@ -306,7 +320,7 @@ export function isWrongLane(world: World, car: CarState): boolean {
 }
 
 export function copWitnesses(police: Police, x: number, z: number, range: number = POLICE.witnessRange): boolean {
-  return police.cops.some((cop) => cop.mode !== 'wrecked' && Math.hypot(cop.x - x, cop.z - z) < range);
+  return police.cops.some((cop) => cop.mode !== 'wrecked' && !cop.crewless && Math.hypot(cop.x - x, cop.z - z) < range);
 }
 
 function stepPatrol(cop: Cop, world: World, dt: number, users: readonly RoadUser[]): void {
@@ -368,13 +382,13 @@ function spawnChaser(police: Police, world: World, car: CarState, random: () => 
 
 function staffChase(police: Police, world: World, car: CarState, random: () => number): void {
   const want = POLICE.maxChasers[police.heat.level] ?? 0;
-  let chasing = police.cops.filter((cop) => cop.mode === 'chase').length;
+  let chasing = police.cops.filter((cop) => cop.mode === 'chase' && !cop.crewless).length;
   if (chasing >= want) return;
   const level = police.heat.level;
   const closing = Math.max(0, (POLICE.chaseSpeeds[level] ?? 0) - car.speed);
   const reach = Math.min(POLICE.recruitRange, sightRange(level) + closing * evadeNeeded(level));
   const idle = police.cops
-    .filter((cop) => cop.mode === 'patrol' || cop.mode === 'returning')
+    .filter((cop) => (cop.mode === 'patrol' || cop.mode === 'returning') && !cop.crewless)
     .map((cop) => ({ cop, d: interceptRoute(world, cop, car, reach)?.metres ?? Infinity }))
     .filter((entry) => entry.d < POLICE.recruitRange)
     .sort((a, b) => a.d - b.d);
@@ -471,12 +485,18 @@ export function stepPolice(
 ): PoliceEvent[] {
   const events: PoliceEvent[] = [];
   const heat = police.heat;
-  let leashed: Cop[] | null = null;
+  const leashed = new Set<Cop>();
   let chaseIdx = 0;
   const searchLkp = police.tactics.lkp.active && !police.tactics.wasSpotted && !police.tactics.chopper.locked;
   for (const cop of police.cops) {
     snapPrevious(cop);
     cop.hitCooldown = Math.max(0, cop.hitCooldown - dt);
+    const finished = cop.mode === 'wrecked' ? cop.wreckSeconds > POLICE.wreckSeconds : cop.crewless;
+    if (finished && !inSight(cop, world, car, heat.level)) {
+      if (isReinforcement(cop, world)) leashed.add(cop);
+      else sendHome(cop);
+      continue;
+    }
     if (cop.empStallSeconds && cop.empStallSeconds > 0) {
       cop.empStallSeconds = Math.max(0, cop.empStallSeconds - dt);
       const coast = Math.exp(-3.6 * dt);
@@ -498,15 +518,6 @@ export function stepPolice(
       cop.slip *= coast;
       pushCopOutOfBlocks(cop, world);
       cop.wreckSeconds += dt;
-      if (cop.wreckSeconds > POLICE.wreckSeconds && Math.hypot(cop.x - car.x, cop.z - car.z) > sightRange(heat.level)) {
-        if (cop.id > world.map.patrols.length) {
-          if (!leashed) leashed = [cop];
-          else leashed.push(cop);
-          continue;
-        }
-        cop.wreckSeconds = 0;
-        sendHome(cop);
-      }
       continue;
     }
     const burnLimit = POLICE.health * POLICE.burnIgniteShare;
@@ -538,9 +549,8 @@ export function stepPolice(
       const target = roadSample(cop.road, roadIndexAt(cop.road, cop.s));
       drive(cop, world, target.x, target.z, POLICE.patrolSpeed, false, dt, users);
       if (Math.hypot(target.x - cop.x, target.z - cop.z) < POLICE.rejoinMetres) {
-        if (cop.id > world.map.patrols.length) {
-          if (!leashed) leashed = [cop];
-          else leashed.push(cop);
+        if (isReinforcement(cop, world)) {
+          leashed.add(cop);
           continue;
         }
         delete cop.plan;
@@ -571,9 +581,8 @@ export function stepPolice(
           drive(cop, world, car.x + car.vx * POLICE.lead, car.z + car.vz * POLICE.lead, speed, gap < POLICE.bustRadius, dt, users);
         }
       }
-      if (gap > POLICE.leashMetres && cop.id > world.map.patrols.length) {
-        if (!leashed) leashed = [cop];
-        else leashed.push(cop);
+      if (gap > POLICE.leashMetres && isReinforcement(cop, world)) {
+        leashed.add(cop);
         continue;
       }
     }
@@ -600,10 +609,7 @@ export function stepPolice(
       if (cop.mode === 'patrol' && heat.level > 0) cop.mode = 'chase';
     }
   }
-  if (leashed) {
-    const drop = new Set(leashed);
-    police.cops.splice(0, police.cops.length, ...police.cops.filter((cop) => !drop.has(cop)));
-  }
+  if (leashed.size > 0) police.cops.splice(0, police.cops.length, ...police.cops.filter((cop) => !leashed.has(cop)));
 
   heat.ticketGraceSeconds = Math.max(0, heat.ticketGraceSeconds - dt);
   if (heat.level === 0) {
@@ -637,7 +643,7 @@ export function stepPolice(
     if (escalated) events.push(escalated);
   }
   const range = sightRange(heat.level);
-  const chasers = police.cops.filter((cop) => cop.mode === 'chase');
+  const chasers = police.cops.filter((cop) => cop.mode === 'chase' && !cop.crewless);
   const hasSmoke = Boolean(smokeClouds && smokeClouds.length > 0);
   let nearestCopDistance: number | undefined;
   let seenByCops = false;
