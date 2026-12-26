@@ -7,6 +7,7 @@ import {
   findWindowTintCosmetic,
   type GarageCosmetics,
 } from '../../sim/garage-cosmetics.ts';
+import { carFinish } from './car-finish.ts';
 import { finishGt4, tuneGt4Material } from './gt4-finish.ts';
 import { tyreContact } from './tyre-contact.ts';
 import { articulateBody, isChassisArticulated } from './crash-body.ts';
@@ -96,11 +97,6 @@ export const CAR_LOOK = {
   roughnessFloor: 0.16,
   glassRoughnessFloor: 0.04,
   coatRoughnessFloor: 0.085,
-  grazingStart: 0.05,
-  grazingEnd: 0.54,
-  grazingFloor: 0.16,
-  paintHighlightKnee: 1.32,
-  paintHighlightShoulder: 1.05,
   headlampIntensity: 46,
   headlampReach: 90,
   headlampDecay: 1,
@@ -196,6 +192,7 @@ export interface CarVisual {
   setEnvironmentLight?(intensity: number): void;
   setReflectionProbe?(texture: THREE.Texture | null): void;
   setCoastFallback?(enabled: boolean): void;
+  updateFinish?(exposedRain: number, speed: number, dt: number): void;
   setDaylight?(day: number): void;
   setWrecked?(wrecked: boolean): void;
   setCadCutaway?(active: boolean): void;
@@ -341,53 +338,7 @@ export async function loadCar(
     material.emissiveIntensity = 0;
   }
   const paintMaterials = named('Paint');
-  for (const material of paintMaterials) {
-    material.customProgramCacheKey = () => 'coupe-paint-metallic-clearcoat';
-    material.onBeforeCompile = (shader) => {
-      shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vPaintLocal;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPaintLocal = position;');
-      shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', `#include <common>
-varying vec3 vPaintLocal;
-float paintFlakeHash(vec3 p) {
-  vec3 q = fract(p * 0.1031);
-  q += dot(q, q.yzx + 33.33);
-  return fract((q.x + q.y) * q.z);
-}`)
-        .replace('#include <color_fragment>', `#include <color_fragment>
-float paintViewDot = clamp(abs(dot(normalize(vNormal), normalize(vViewPosition))), 0.0, 1.0);
-float paintFlop = pow(max(1.0 - paintViewDot, 0.0), 2.6);
-diffuseColor.rgb *= mix(1.04, 0.72, paintFlop * 0.65);`)
-        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-float flakeFootprint = length(fwidth(vPaintLocal * 380.0));
-float flakeFade = 1.0 - smoothstep(0.35, 1.6, flakeFootprint);
-float flakeCell = paintFlakeHash(floor(vPaintLocal * 380.0));
-float flakeSparkle = smoothstep(0.76, 0.99, flakeCell) * flakeFade;
-roughnessFactor = clamp(roughnessFactor - flakeSparkle * 0.055, ${CAR_LOOK.roughnessFloor}, 1.0);`)
-        .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
-float skyRetention = mix(${CAR_LOOK.grazingFloor}, 1.0, smoothstep(${CAR_LOOK.grazingStart}, ${CAR_LOOK.grazingEnd}, paintViewDot));
-reflectedLight.indirectSpecular *= skyRetention;
-#ifdef USE_CLEARCOAT
-  clearcoatSpecularIndirect *= skyRetention;
-#endif
-vec3 paintHighlight = reflectedLight.directSpecular + reflectedLight.indirectSpecular;
-#ifdef USE_CLEARCOAT
-  paintHighlight += (clearcoatSpecularDirect + clearcoatSpecularIndirect) * material.clearcoat;
-#endif
-float paintPeak = max(paintHighlight.r, max(paintHighlight.g, paintHighlight.b));
-if (paintPeak > ${CAR_LOOK.paintHighlightKnee}) {
-  float excess = paintPeak - ${CAR_LOOK.paintHighlightKnee};
-  float retained = (${CAR_LOOK.paintHighlightKnee} + excess / (1.0 + excess / ${CAR_LOOK.paintHighlightShoulder})) / paintPeak;
-  reflectedLight.directSpecular *= retained;
-  reflectedLight.indirectSpecular *= retained;
-  #ifdef USE_CLEARCOAT
-    clearcoatSpecularDirect *= retained;
-    clearcoatSpecularIndirect *= retained;
-  #endif
-}`);
-    };
-  }
+  const finish = carFinish(materials);
   const reflectedDay = { value: 1 };
   const fallback = { value: coastReflections ? 1 : 0 };
   if (coastReflections) {
@@ -478,6 +429,7 @@ if (paintPeak > ${CAR_LOOK.paintHighlightKnee}) {
   const setWrecked = (next: boolean): void => {
     if (next === wrecked) return;
     wrecked = next;
+    finish.setWrecked(next);
     if (next) charBody();
     else {
       for (const { material, colour, roughness, metalness } of pristine) {
@@ -646,6 +598,7 @@ if (paintPeak > ${CAR_LOOK.paintHighlightKnee}) {
       for (const lens of comboLamps) lens.emissiveIntensity = wrecked || headlightsOff ? 0 : 1.1 * daylightBeam;
     },
     setWrecked,
+    updateFinish: finish.update,
     setCadCutaway: applyCadCutaway,
     setDaylight(day) {
       reflectedDay.value = clamp(day, 0, 1);

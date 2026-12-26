@@ -437,6 +437,11 @@ export function createFrameLoop(deps: FrameLoopDeps): () => void {
     const shelter = Math.max(streetShelter, openWorld.shelter(focusX, focusY, focusZ));
     lastShelter = shelter;
     const exposedRain = atmo.rain * (1 - Math.max(0, Math.min(1, shelter)));
+    if (heroVeh && activeCarVisual.updateFinish) {
+      const carShelter = isDriving ? shelter : openWorld.shelter(carX, carY, carZ);
+      const carRain = garageSession.inGarage ? 0 : atmo.rain * (1 - Math.max(0, Math.min(1, carShelter)));
+      activeCarVisual.updateFinish(carRain, heroVeh.car.speed, dt);
+    }
     const heroMaxHp = heroVeh ? vehicleMaxHp(heroVeh.kind) : vehicleMaxHp('coupe');
     if (heroVeh) carFx.emit(heroVeh.car, activeCarVisual, isDriving ? lastCarInput : IDLE_INPUT, dt, exposedRain, atmo.wetness, isDriving && !garageSession.inGarage, heroVeh.air.airborne, 1 - heroVeh.hp / heroMaxHp, heroVeh.hp <= 0, heroVeh.air.surface === 'water', heroVeh.kind === 'ufo');
 

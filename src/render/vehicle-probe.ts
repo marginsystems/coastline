@@ -4,7 +4,7 @@ import { UNREFLECTED_LAYER } from './reflection.ts';
 
 const PROBE = {
   layer: 2,
-  size: 64,
+  size: 256,
   near: 0.16,
   far: 1500,
   height: 0.86,

@@ -42,6 +42,13 @@ test('vehicle probe reflects sky dome, buildings, and skyline while skipping ins
   const tex = await probe.captureAll(0, 0, 0, 0, mirror, 1, async () => { steps += 1; assert.equal(mirror.value, 1); });
   assert.ok(tex !== null);
   assert.equal(primed, tex);
+  assert.ok(tex instanceof THREE.CubeTexture);
+  assert.equal(tex.type, THREE.HalfFloatType);
+  assert.equal(tex.images.length, 6);
+  for (const face of tex.images) {
+    assert.equal(face.width, 256);
+    assert.equal(face.height, 256);
+  }
   assert.equal(renderedFaces, 6);
   assert.equal(steps, 6);
   assert.deepEqual(shadowed, [true, false, false, false, false, false]);
