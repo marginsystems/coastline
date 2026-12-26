@@ -28,5 +28,13 @@ test('shoulders lie beside the road, face up and leave no broken vertex', () => 
   assert.ok(index);
   for (const value of position.array) assert.ok(Number.isFinite(value));
   assert.ok(facesUp({ ix: 0, iz: 0, ox: 0, oz: 1 }, { ix: 1, iz: 0, ox: 1, oz: 1 }));
+  const fade = geometry.getAttribute('aShoulderFade');
+  let at = 0;
+  for (const strip of strips) {
+    const ring = strip[0] === strip[strip.length - 1];
+    assert.equal(fade.getX(at), ring ? 0 : 1);
+    assert.equal(fade.getX(at + strip.length * 2 - 2), ring ? 0 : 1);
+    at += strip.length * 2;
+  }
   geometry.dispose();
 });

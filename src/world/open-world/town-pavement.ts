@@ -3,6 +3,8 @@ import type { DefectKind, Pavement, PavementDefect } from '../../../sim/world/to
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { seededRandom } from '../random.ts';
 import { groundLift, onGround } from '../ground-layers.ts';
+import { ROAD } from '../road-material.ts';
+import { surfaceMaps } from '../surfaces.ts';
 
 const WEAR = {
   texels: 128,
@@ -12,6 +14,8 @@ const WEAR = {
   wetGloss: 0.33,
   potholeWetGloss: 0.58,
   paint: ['#55565a', '#444448', '#504a45'],
+  sameAsRoad: 0.088,
+  relief: 0.9,
 } as const;
 
 function defectTexture(kind: DefectKind): THREE.CanvasTexture {
@@ -99,6 +103,38 @@ function defectTexture(kind: DefectKind): THREE.CanvasTexture {
   return tex;
 }
 
+const glsl = (value: number): string => Number.isInteger(value) ? `${value}.0` : `${value}`;
+
+export function wearMaterial(map: THREE.Texture, wetness: THREE.IUniform<number>): THREE.MeshStandardMaterial {
+  const material = new THREE.MeshStandardMaterial({ map, transparent: true, depthWrite: false, roughness: 0.87 });
+  const asphalt = surfaceMaps('asphalt');
+  material.customProgramCacheKey = () => 'malibu-pavement-wear';
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, { uWearGrain: { value: asphalt.map }, uWearRelief: { value: asphalt.normalMap }, uWearTint: { value: new THREE.Color(ROAD.tint).multiplyScalar(1 / WEAR.sameAsRoad) }, uWearWet: wetness });
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vWearAt;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+vWearAt = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xz / ${glsl(ROAD.scannedTileMetres)};`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+varying vec2 vWearAt;
+uniform sampler2D uWearGrain;
+uniform sampler2D uWearRelief;
+uniform vec3 uWearTint;
+uniform float uWearWet;`)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+diffuseColor.rgb *= texture2D(uWearGrain, vWearAt).rgb * uWearTint;`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+vec2 wearTilt = (texture2D(uWearRelief, vWearAt).xy * 2.0 - 1.0) * ${glsl(WEAR.relief)};
+normal = normalize(normal + (viewMatrix * vec4(wearTilt.x, 0.0, -wearTilt.y, 0.0)).xyz);`)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+float wearGlint = mix(${glsl(ROAD.dryGlint)}, 1.0, clamp(uWearWet, 0.0, 1.0));
+reflectedLight.directSpecular *= wearGlint;
+reflectedLight.indirectSpecular *= wearGlint;`);
+  };
+  return material;
+}
+
 export function buildPavementWear(pavement: Pavement, wetness: THREE.IUniform<number>): {
   group: THREE.Group; overlays: THREE.Object3D[]; update(x: number, z: number): void;
 } {
@@ -110,10 +146,7 @@ export function buildPavementWear(pavement: Pavement, wetness: THREE.IUniform<nu
   for (const kind of kindOrder) {
     const spots = pavement.defects.filter((defect) => defect.kind === kind);
     if (spots.length === 0) continue;
-    const material = new THREE.MeshStandardMaterial({
-      map: defectTexture(kind), transparent: true, depthWrite: false, roughness: 0.87,
-    });
-    const mesh = new THREE.InstancedMesh(tile, material, spots.length);
+    const mesh = new THREE.InstancedMesh(tile, wearMaterial(defectTexture(kind), wetness), spots.length);
     mesh.name = 'Pavement ' + kind;
     mesh.count = 0;
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);

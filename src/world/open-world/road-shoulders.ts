@@ -26,6 +26,7 @@ export const ROAD_SHOULDERS = {
   stones: { luminance: [0.2, 0.62], share: 0.42 },
   rim: [0.84, 0.98],
   trace: 0.03,
+  taperMetres: 7,
   edgeShade: 0.74,
   edgeShadeReach: 0.4,
   normalScale: 1.2,
@@ -114,10 +115,12 @@ export function shoulderGeometry(strips: readonly ShoulderStrip[]): THREE.Buffer
   const tile = ROAD_SHOULDERS.tileMetres;
   for (const strip of strips) {
     const first = positions.length / 3;
-    for (const { ix, iz, ox, oz } of strip) {
+    const last = strip.length - 1, ring = strip[0] === strip[last];
+    for (const [i, { ix, iz, ox, oz }] of strip.entries()) {
       positions.push(ix, groundLift('verge'), iz, ox, groundLift('verge'), oz);
       uvs.push(ix / tile, iz / tile, ox / tile, oz / tile);
-      fades.push(0, 1);
+      const end = ring ? 0 : Math.max(0, 1 - Math.min(i, last - i) * ROAD_SHOULDERS.stepMetres / ROAD_SHOULDERS.taperMetres);
+      fades.push(end, 1);
     }
     for (let i = 0; i < strip.length - 1; i++) {
       const a = first + i * 2;
