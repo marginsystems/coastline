@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { interiorOutlook } from './interior-materials.ts';
+import { interiorOutlook, type OutlookPlace } from './interior-materials.ts';
 import type { DraftWindow, Face } from './residence-draft.ts';
 import type { ResPut } from './residence-interior-kits.ts';
 
@@ -127,8 +127,8 @@ export interface RoomWindowPanes {
   dispose(): void;
 }
 
-export function buildRoomWindowPanes(): RoomWindowPanes {
-  const { capacity } = ROOM_WINDOWS, geometry = new THREE.PlaneGeometry(1, 1), material = interiorOutlook();
+export function buildRoomWindowPanes(place: OutlookPlace = 'garden'): RoomWindowPanes {
+  const { capacity } = ROOM_WINDOWS, geometry = new THREE.PlaneGeometry(1, 1), material = interiorOutlook(place);
   const grids = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3).setUsage(THREE.DynamicDrawUsage);
   geometry.setAttribute('aPane', grids);
   const mesh = new THREE.InstancedMesh(geometry, material, capacity);

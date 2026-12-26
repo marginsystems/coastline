@@ -1,201 +1,191 @@
 import * as THREE from 'three';
 import { HOME, type HomeLayout } from '../../../sim/world/home-layout.ts';
+import { HOME_ROOMS, type HomeRoomName } from '../../../sim/world/home-rooms.ts';
 import type { World } from '../../../sim/world/world.ts';
-import { furnitureGeometry, furnitureMaterial } from './furniture-form.ts';
-import { furnishedFixture } from './instance-views.ts';
-import { lightsRoom, type InteriorLampAnchor } from './interior-lights.ts';
-import { interiorGlass, interiorLamp, interiorSurface } from './interior-materials.ts';
+import { homeArt, homePrints } from './home-art.ts';
+import { dressHome, homeLampSpots, homeSheetPrints, homeViews } from './home-decor.ts';
+import { drawPiece, type HomeStyle } from './home-pieces.ts';
+import { buildRoomBatches } from './interior-batches.ts';
+import type { InteriorLampAnchor } from './interior-lights.ts';
+import { interiorGlass, interiorSurface, markInteriorMaterial } from './interior-materials.ts';
+import type { FittingPut } from './interior-put.ts';
+import { buildRoomWindowPanes, paneYaw, ROOM_WINDOWS, type RoomWindow, type WindowPane } from './residence-windows.ts';
+import { furnishedRoom, structureMeshes, type BoxItem } from './standalone-interior-views.ts';
 
-const HOME_ROOM_LOOK = {
-  floor: [0xa48e73, 0xab9d86, 0x867d6f, 0xa99989],
-  plaster: [0xcbc2b4, 0xb2beb0, 0xd0cab8, 0xbec4c6],
-  ceiling: 0xe6e0d4,
-  fabric: [0x718777, 0x837e6a, 0x6b7c87, 0x886e63],
-  counter: [0x686860, 0x887862, 0x6e7d79, 0x776d68],
-  wood: 0x675649,
-  brass: 0xc19a61,
-  welt: 0xcdbca1,
-  ankle: 0x382d24,
-  rug: [0x8a5b42, 0x876433, 0x465f5f, 0x955f44],
-  cushion: 0xddd2b6,
-  shade: 0xebc491,
-  lamp: 0xffe4bc,
-  floorThickness: 0.045,
-  floorY: 0.024,
-  seatPitch: 0.716,
-  side: 1.131,
-  cushionWidth: 0.704,
-  sofaOffset: 0.65,
-  shadeOffset: 1.68,
-  kitchenDoors: 5,
+export const HOME_LOOK = {
+  floor: 0.047,
+  boards: { thick: 0.045, tints: [0xa48e73, 0xab9d86, 0x867d6f, 0xa99989] },
+  tiles: { raise: 0.006, thick: 0.04, tint: 0xc9c4b6, rooms: ['kitchen', 'laundry', 'bath'] },
+  ceiling: { thick: 0.08, tint: 0xeae5da },
+  plaster: [0xe0d8c9, 0xd6dbd0, 0xe3dccb, 0xd5d9d8],
+  feature: { thick: 0.012, tints: [0x7f9c96, 0xb98a68, 0x8a9a7c, 0x73879a], walls: [['living', 'right'], ['dining', 'right'], ['master', 'rear'], ['guest', 'rear']] },
+  splash: { height: 1.25, thick: 0.014, tint: 0xdfe5e0, cap: 0.03 },
+  skirting: { height: 0.11, proud: 0.018, tint: 0xfffcf5 },
+  casing: { width: 0.085, proud: 0.028, tint: 0xfffcf5 },
+  glass: { tint: 0x98b7bd, opacity: 0.24, inset: 0.08, thick: 0.04 },
+  styles: [
+    { textile: 0x5f8580, accent: 0xb8694a, wood: 0x8f6a47, cabinet: 0x5f7268, bedding: 0xd9d0bd },
+    { textile: 0x8a7a62, accent: 0x3f6f78, wood: 0xb08a5e, cabinet: 0xd9d3c5, bedding: 0xc9d3d2 },
+    { textile: 0x64778a, accent: 0xc08a3e, wood: 0x6b4a34, cabinet: 0x44586a, bedding: 0xe0d6c4 },
+    { textile: 0x9a6a55, accent: 0x5f7f5c, wood: 0xa27b52, cabinet: 0xb8bcae, bedding: 0xdccdb6 },
+  ],
+  finish: { boards: 0.6, tiles: 0.42, wall: 0.88, trim: 0.55, print: 0.74 },
+  print: { glow: 0.06, paper: 0xb9b4aa },
+  lampTint: 0xffe4bc,
+  lampPower: 0.95,
+  outlooks: [{ place: 'beach', name: 'Beachfront windows to the sea', back: true }, { place: 'garden', name: 'Beachfront windows to the side', back: false }],
+  reach: 44,
+  seen: 60,
+  refresh: 6,
+  capacity: { matte: 260, tile: 12, metal: 900, glass: 4, lamps: 420, fabric: 1300, joinery: 3000, round: 900, cone: 90, ring: 60, ball: 160, spines: 90, goods: 24 },
 } as const;
 
-interface BoxEntry {
-  readonly matrix: THREE.Matrix4;
-  readonly color: number;
-}
+const L = HOME_LOOK;
 
 export interface HomeInteriorViews {
   readonly group: THREE.Group;
   readonly lamps: readonly InteriorLampAnchor[];
+  update(x: number, z: number): void;
   dispose(): void;
 }
 
-function addBatch(parent: THREE.Group, entries: readonly BoxEntry[], material: THREE.Material, name: string, geometry: THREE.BufferGeometry = new THREE.BoxGeometry()): void {
-  if (entries.length === 0) return;
-  const mesh = new THREE.InstancedMesh(geometry, material, entries.length);
-  const color = new THREE.Color();
-  for (let i = 0; i < entries.length; i++) {
-    const entry = entries[i];
-    if (!entry) continue;
-    mesh.setMatrixAt(i, entry.matrix);
-    color.setHex(entry.color);
-    mesh.setColorAt(i, color);
-  }
-  mesh.instanceMatrix.needsUpdate = true;
-  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-  mesh.name = name;
-  mesh.receiveShadow = true;
-  parent.add(furnishedFixture(mesh));
+export function homeStyle(form: number, pick: number): HomeStyle {
+  return { ...(L.styles[form] ?? L.styles[0]), pick };
 }
 
-export function buildHomeInteriorViews(world: World): HomeInteriorViews {
-  const group = new THREE.Group();
-  group.name = 'Beachfront home dry interiors';
+export function furnishHome(put: FittingPut, plan: HomeLayout, form: number, pick: number): void {
+  const style = homeStyle(form, pick);
+  for (const piece of plan.inside.pieces) drawPiece(put, piece, L.floor, style);
+  dressHome(put, plan.inside, plan.window, plan.depth / 2 - HOME.wall - HOME_ROOMS.lining, L.floor, style);
+}
 
-  const matteBoxes: BoxEntry[] = [];
-  const woodBoxes: BoxEntry[] = [];
-  const fabricBoxes: BoxEntry[] = [];
-  const joineryBoxes: BoxEntry[] = [];
-  const lampBoxes: BoxEntry[] = [];
-  const glassBoxes: BoxEntry[] = [];
-  const lampAnchors: InteriorLampAnchor[] = [];
-  const quat = new THREE.Quaternion();
-  const euler = new THREE.Euler();
-  const pos = new THREE.Vector3();
-  const scl = new THREE.Vector3();
+type Slab = (x: number, y: number, z: number, width: number, height: number, depth: number, tint: number) => void;
+interface Structure { readonly boards: BoxItem[]; readonly tiles: BoxItem[]; readonly plaster: BoxItem[]; readonly trim: BoxItem[] }
 
-  const emitHome = (plan: HomeLayout, form: number): void => {
-    const c = Math.cos(plan.yaw);
-    const s = Math.sin(plan.yaw);
-    const frontZ = plan.depth * 0.5;
-    const push = (
-      list: BoxEntry[],
-      lx: number,
-      ly: number,
-      lz: number,
-      size: readonly [number, number, number],
-      color: number,
-      pitch = 0,
-    ): void => {
-      const wx = plan.x + lx * c + lz * s;
-      const wz = plan.z - lx * s + lz * c;
-      pos.set(wx, ly, wz);
-      euler.set(pitch, plan.yaw, 0, 'YXZ');
-      quat.setFromEuler(euler);
-      scl.set(size[0], size[1], size[2]);
-      list.push({ matrix: new THREE.Matrix4().compose(pos, quat, scl), color });
-      if (list === lampBoxes && lightsRoom(size[0], size[2])) {
-        lampAnchors.push({ x: wx, y: ly, z: wz, floorY: HOME_ROOM_LOOK.floorY, color, intensity: 0.95 });
-      }
-    };
-
-    const plaster = HOME_ROOM_LOOK.plaster[form] ?? HOME_ROOM_LOOK.plaster[0];
-    const floor = HOME_ROOM_LOOK.floor[form] ?? HOME_ROOM_LOOK.floor[0];
-    const textile = HOME_ROOM_LOOK.fabric[form] ?? HOME_ROOM_LOOK.fabric[0];
-    const countertop = HOME_ROOM_LOOK.counter[form] ?? HOME_ROOM_LOOK.counter[0];
-    const accent = HOME_ROOM_LOOK.rug[form] ?? HOME_ROOM_LOOK.rug[0];
-    const innerW = plan.width - HOME.wall * 2;
-    const innerD = plan.depth - HOME.wall * 2;
-
-    push(woodBoxes, 0, HOME_ROOM_LOOK.floorY, 0, [innerW, HOME_ROOM_LOOK.floorThickness, innerD], floor);
-    push(matteBoxes, 0, HOME.ceiling - 0.04, 0, [innerW, 0.08, innerD], HOME_ROOM_LOOK.ceiling);
-    push(matteBoxes, 0, HOME.ceiling * 0.5, -innerD * 0.5 + 0.03, [innerW, HOME.ceiling, 0.06], plaster);
-    push(matteBoxes, -innerW * 0.5 + 0.03, HOME.ceiling * 0.5, 0, [0.06, HOME.ceiling, innerD], plaster);
-    push(matteBoxes, innerW * 0.5 - 0.03, HOME.ceiling * 0.5, 0, [0.06, HOME.ceiling, innerD], plaster);
-
-    for (const part of plan.partitions) {
-      push(matteBoxes, part.x, (part.top + part.bottom) * 0.5, part.z, [part.width, part.top - part.bottom, part.depth], plaster);
-    }
-
-    const bay = plan.window;
-    push(glassBoxes, bay.x, (bay.bottom + bay.top) * 0.5, frontZ - HOME.wall * 0.5, [bay.width - 0.08, bay.top - bay.bottom - 0.08, 0.04], 0x98b7bd);
-
-    const living = plan.livingX;
-    const kitchen = plan.kitchenX;
-    const sofaZ = frontZ * HOME_ROOM_LOOK.sofaOffset;
-    const kitchenZ = -frontZ * 0.56;
-    const lounge = (list: BoxEntry[], x: number, y: number, z: number, size: readonly [number, number, number], tint: number, pitch = 0): void => {
-      push(list, living + x, y, sofaZ + z, size, tint, pitch);
-    };
-
-    lounge(fabricBoxes, 0, 0.063, 0.97, [3.6, 0.023, 2.7], accent);
-    lounge(fabricBoxes, 0, 0.247, 0, [2.45, 0.159, 1.05], textile);
-    lounge(fabricBoxes, 0, 0.578, -0.45, [2.45, 0.67, 0.19], textile, -0.095);
-    for (const i of [-1, 0, 1]) {
-      const u = i * HOME_ROOM_LOOK.seatPitch;
-      lounge(fabricBoxes, u, 0.412, 0.102, [HOME_ROOM_LOOK.cushionWidth, 0.172, 0.79], textile);
-      lounge(fabricBoxes, u, 0.427, 0.497, [HOME_ROOM_LOOK.cushionWidth, 0.009, 0.01], HOME_ROOM_LOOK.welt);
-      lounge(fabricBoxes, u, 0.715, -0.251, [HOME_ROOM_LOOK.cushionWidth, 0.552, 0.215], textile, -0.159);
-    }
-    for (const side of [-1, 1]) {
-      lounge(fabricBoxes, side * HOME_ROOM_LOOK.side, 0.493, 0, [0.16, 0.409, 1.02], textile);
-      lounge(fabricBoxes, side * 0.801, 0.709, 0.012, [0.454, 0.435, 0.188], side > 0 ? HOME_ROOM_LOOK.cushion : accent, -0.291);
-      for (const z of [-1, 1]) {
-        lounge(joineryBoxes, side, 0.127, z * 0.342, [0.093, 0.121, 0.078], HOME_ROOM_LOOK.ankle);
-        lounge(joineryBoxes, side * 0.531, 0.218, 1.57 + z * 0.29, [0.066, 0.302, 0.066], HOME_ROOM_LOOK.wood);
-      }
-    }
-    lounge(joineryBoxes, 0, 0.391, 1.57, [1.26, 0.067, 0.77], HOME_ROOM_LOOK.wood);
-    const lamp = (form % 2 ? -1 : 1) * HOME_ROOM_LOOK.shadeOffset;
-    lounge(joineryBoxes, lamp, 0.084, -0.21, [0.381, 0.065, 0.38], HOME_ROOM_LOOK.wood);
-    lounge(woodBoxes, lamp, 0.764, -0.21, [0.031, 1.31, 0.031], HOME_ROOM_LOOK.brass);
-    lounge(lampBoxes, lamp, 1.455, -0.21, [0.549, 0.327, 0.398], HOME_ROOM_LOOK.shade);
-
-    push(joineryBoxes, kitchen, 0.51, kitchenZ - 0.015, [2.65, 0.84, 0.61], countertop);
-    push(joineryBoxes, kitchen, 0.05, kitchenZ - 0.03, [2.57, 0.1, 0.56], HOME_ROOM_LOOK.ankle);
-    for (let door = 0; door < HOME_ROOM_LOOK.kitchenDoors; door++) {
-      const each = 2.61 / HOME_ROOM_LOOK.kitchenDoors, u = kitchen - 1.305 + each * (door + 0.5);
-      push(joineryBoxes, u, 0.51, kitchenZ + 0.305, [each - 0.014, 0.8, 0.03], countertop);
-      push(woodBoxes, u + (door % 2 ? -1 : 1) * (each / 2 - 0.06), 0.7, kitchenZ + 0.335, [0.018, 0.2, 0.02], HOME_ROOM_LOOK.brass);
-    }
-    push(joineryBoxes, kitchen, 0.96, kitchenZ, [2.73, 0.08, 0.72], HOME_ROOM_LOOK.wood);
-    push(lampBoxes, living, HOME.ceiling - 0.11, sofaZ, [1.31, 0.07, 0.23], HOME_ROOM_LOOK.lamp);
-    push(lampBoxes, kitchen, HOME.ceiling - 0.11, kitchenZ + 0.4, [1.0, 0.07, 0.23], HOME_ROOM_LOOK.lamp);
+export function homeStructure(plan: HomeLayout, form: number): Structure {
+  const parts: Structure = { boards: [], tiles: [], plaster: [], trim: [] };
+  const turn = new THREE.Matrix4().makeRotationY(plan.yaw).setPosition(plan.x, 0, plan.z);
+  const into = (list: BoxItem[]): Slab => (x, y, z, width, height, depth, tint) => {
+    list.push({ matrix: turn.clone().multiply(new THREE.Matrix4().makeScale(width, height, depth).setPosition(x, y, z)), color: tint });
   };
+  const boards = into(parts.boards), tiles = into(parts.tiles), plaster = into(parts.plaster), trim = into(parts.trim);
+  const { rooms, partitions, openings, mirror } = plan.inside, { lining } = HOME_ROOMS, { proud, height: skirt, tint: skirtTint } = L.skirting;
+  const width = plan.width - HOME.wall * 2, depth = plan.depth - HOME.wall * 2, middle = HOME.ceiling / 2, low = L.floor + skirt / 2;
+  const paint = L.plaster[form] ?? L.plaster[0], feature = L.feature.tints[form] ?? L.feature.tints[0];
 
-  for (const [block, plan] of world.homes.entries()) {
-    const form = world.facades.get(block)?.form ?? 0;
-    emitHome(plan, form);
+  boards(0, L.floor - L.boards.thick / 2, 0, width, L.boards.thick, depth, L.boards.tints[form] ?? L.boards.tints[0]);
+  const tiled: ReadonlySet<HomeRoomName> = new Set(L.tiles.rooms);
+  for (const room of rooms) if (tiled.has(room.name)) tiles(room.x, L.floor + L.tiles.raise - L.tiles.thick / 2, room.z, room.width + HOME_ROOMS.wall, L.tiles.thick, room.depth + HOME_ROOMS.wall, L.tiles.tint);
+  plaster(0, HOME.ceiling - L.ceiling.thick / 2, 0, width, L.ceiling.thick, depth, L.ceiling.tint);
+
+  plaster(0, middle, -(depth - lining) / 2, width, HOME.ceiling, lining, paint);
+  trim(0, low, -(depth - lining - proud) / 2, width, skirt, lining + proud, skirtTint);
+  for (const side of [-1, 1]) {
+    plaster(side * (width - lining) / 2, middle, 0, lining, HOME.ceiling, depth, paint);
+    trim(side * (width - lining - proud) / 2, low, 0, lining + proud, skirt, depth, skirtTint);
   }
+  for (const wall of plan.shell) {
+    if (wall.z < plan.depth / 2 - HOME.wall || wall.top > HOME.ceiling) continue;
+    plaster(wall.x, (wall.top + wall.bottom) / 2, (depth - lining) / 2, wall.width, wall.top - wall.bottom, lining, paint);
+    if (wall.bottom === 0) trim(wall.x, low, (depth - lining - proud) / 2, wall.width, skirt, lining + proud, skirtTint);
+  }
+  for (const wall of partitions) {
+    plaster(wall.x, (wall.top + wall.bottom) / 2, wall.z, wall.width, wall.top - wall.bottom, wall.depth, paint);
+    if (wall.bottom > 0) continue;
+    const alongX = wall.width > wall.depth;
+    trim(wall.x, low, wall.z, wall.width + (alongX ? 0 : proud * 2), skirt, wall.depth + (alongX ? proud * 2 : 0), skirtTint);
+  }
+  for (const { x, z, width: wide, top, across } of openings) {
+    const { width: board, proud: out, tint } = L.casing, thick = HOME_ROOMS.wall + out * 2;
+    const piece = (along: number, y: number, run: number, tall: number): void => across === 'x' ? trim(x + along, y, z, run, tall, thick, tint) : trim(x, y, z + along, thick, tall, run, tint);
+    for (const side of [-1, 1]) piece(side * (wide + board) / 2, top / 2, board, top);
+    piece(0, top + board / 2, wide + board * 2, board);
+  }
+  const panel = (list: Slab, name: HomeRoomName, side: 'rear' | 'left' | 'right', y: number, tall: number, thick: number, tint: number): void => {
+    for (const room of rooms) if (room.name === name) {
+      const way = side === 'right' ? mirror : -mirror;
+      if (side === 'rear') list(room.x, y, room.z - (room.depth - thick) / 2, room.width, tall, thick, tint);
+      else list(room.x + way * (room.width - thick) / 2, y, room.z, thick, tall, room.depth, tint);
+    }
+  };
+  for (const [name, side] of L.feature.walls) panel(plaster, name, side, middle, HOME.ceiling, L.feature.thick, feature);
+  for (const side of ['rear', 'left', 'right'] as const) {
+    const { height, thick, tint, cap } = L.splash;
+    panel(tiles, 'bath', side, height / 2, height, thick, tint);
+    panel(trim, 'bath', side, height + cap / 2, cap, thick * 2, skirtTint);
+  }
+  return parts;
+}
 
-  const matteMat = interiorSurface(0xffffff, 0.86, 0.02);
-  const woodMat = interiorSurface(0xffffff, 0.72, 0.04);
-  const fabricMat = furnitureMaterial('fabric');
-  const joineryMat = furnitureMaterial('joinery');
-  const lampMat = interiorLamp(0xffe8c4, 0.95);
-  const glassMat = interiorGlass(0x98b7bd, 0.24);
+function windowPane(plan: HomeLayout, { wall, along, y, width, height, grid }: RoomWindow, seed: number): WindowPane {
+  const side = wall.face === 'left' || wall.face === 'right', plane = wall.surface + (wall.face === 'front' || wall.face === 'right' ? -1 : 1) * ROOM_WINDOWS.proud;
+  const local = new THREE.Matrix4().makeRotationY(paneYaw(wall.face)).scale(new THREE.Vector3(width, height, 1)).setPosition(side ? plane : along, y, side ? along : plane);
+  return { matrix: new THREE.Matrix4().makeRotationY(plan.yaw).setPosition(plan.x, 0, plan.z).multiply(local), grid, seed };
+}
 
-  addBatch(group, matteBoxes, matteMat, 'Beachfront home dry plaster and upholstery');
-  addBatch(group, woodBoxes, woodMat, 'Beachfront home dry flooring and wood');
-  addBatch(group, fabricBoxes, fabricMat, 'Beachfront home upholstery', furnitureGeometry('fabric'));
-  addBatch(group, joineryBoxes, joineryMat, 'Beachfront home joinery', furnitureGeometry('joinery'));
-  addBatch(group, lampBoxes, lampMat, 'Beachfront home interior lamps');
-  addBatch(group, glassBoxes, glassMat, 'Beachfront home picture glass');
-
+export function buildHomeInteriorViews(world: Pick<World, 'homes' | 'facades'>): HomeInteriorViews {
+  const group = new THREE.Group(), owned: THREE.Material[] = [];
+  group.name = 'Beachfront home interiors';
+  const homes = [...world.homes].map(([block, plan], pick) => ({ plan, pick, form: world.facades.get(block)?.form ?? 0 }));
+  const own = <T extends THREE.Material>(material: T): T => {
+    owned.push(material);
+    return material;
+  };
+  const built = homes.map(({ plan, form }) => homeStructure(plan, form)), all = (part: keyof Structure): BoxItem[] => built.flatMap((home) => home[part]);
+  const panes = homes.map(({ plan }): BoxItem => {
+    const { x, width, bottom, top } = plan.window, { inset, thick, tint } = L.glass;
+    const local = new THREE.Matrix4().makeScale(width - inset, top - bottom - inset, thick).setPosition(x, (bottom + top) / 2, (plan.depth - HOME.wall) / 2);
+    return { matrix: new THREE.Matrix4().makeRotationY(plan.yaw).setPosition(plan.x, 0, plan.z).multiply(local), color: tint };
+  });
+  group.add(
+    ...structureMeshes(all('boards'), own(interiorSurface(0xffffff, L.finish.boards, 0.02)), 'Beachfront home floors'),
+    ...structureMeshes(all('tiles'), own(interiorSurface(0xffffff, L.finish.tiles, 0, undefined, undefined, 'cool-wall')), 'Beachfront home tiles'),
+    ...structureMeshes(all('plaster'), own(interiorSurface(0xffffff, L.finish.wall)), 'Beachfront home walls'),
+    ...structureMeshes(all('trim'), own(interiorSurface(0xffffff, L.finish.trim, 0, undefined, undefined, 'furniture')), 'Beachfront home trim'),
+    ...structureMeshes(panes, own(interiorGlass(L.glass.tint, L.glass.opacity)), 'Beachfront home picture glass'),
+  );
+  const art = homeArt();
+  const print = own(markInteriorMaterial(new THREE.MeshStandardMaterial({ color: L.print.paper, map: art, emissiveMap: art, emissive: 0xffffff, emissiveIntensity: L.print.glow, roughness: L.finish.print, alphaTest: 0.5 })));
+  const hung = homes.map(({ plan, form, pick }) => {
+    const mesh = new THREE.Mesh(homePrints(homeSheetPrints(plan.inside, L.floor, form, pick)), print);
+    mesh.name = 'Beachfront home pictures and rugs';
+    mesh.position.set(plan.x, 0, plan.z);
+    mesh.rotation.y = plan.yaw;
+    mesh.visible = false;
+    group.add(mesh);
+    return mesh;
+  });
+  const views = L.outlooks.map(({ place, name, back }) => {
+    const panes = buildRoomWindowPanes(place);
+    panes.mesh.name = name;
+    panes.show(homes.flatMap(({ plan, pick }) => homeViews(plan.inside, L.floor).filter(({ wall }) => (wall.face === 'back') === back).map((view) => windowPane(plan, view, pick))));
+    group.add(panes.mesh);
+    return panes;
+  });
+  const batches = buildRoomBatches('Beachfront home', homes.map(({ plan, form, pick }) => furnishedRoom(plan, 0, (put) => furnishHome(put, plan, form, pick))), L.capacity);
+  group.add(...batches.meshes);
+  let lastX = Number.POSITIVE_INFINITY, lastZ = Number.POSITIVE_INFINITY;
   return {
     group,
-    lamps: lampAnchors,
-    dispose() {
-      group.traverse((obj) => {
-        if (obj instanceof THREE.Mesh) obj.geometry.dispose();
+    lamps: homes.flatMap(({ plan }) => homeLampSpots(plan.inside).map(({ x, z }) => ({
+      x: plan.x + x * Math.cos(plan.yaw) + z * Math.sin(plan.yaw), y: HOME.ceiling - L.ceiling.thick, z: plan.z - x * Math.sin(plan.yaw) + z * Math.cos(plan.yaw), floorY: L.floor, color: L.lampTint, intensity: L.lampPower,
+    }))),
+    update(x, z) {
+      if ((x - lastX) ** 2 + (z - lastZ) ** 2 < L.refresh ** 2) return;
+      lastX = x;
+      lastZ = z;
+      batches.fill(x, z, L.reach);
+      homes.forEach(({ plan }, i) => {
+        const mesh = hung[i];
+        if (mesh) mesh.visible = (plan.x - x) ** 2 + (plan.z - z) ** 2 < L.seen ** 2;
       });
-      matteMat.dispose();
-      woodMat.dispose();
-      fabricMat.dispose();
-      joineryMat.dispose();
-      lampMat.dispose();
-      glassMat.dispose();
+    },
+    dispose() {
+      batches.dispose();
+      for (const view of views) view.dispose();
+      art.dispose();
+      group.traverse((object) => { if (object instanceof THREE.Mesh) object.geometry.dispose(); });
+      for (const material of owned) material.dispose();
     },
   };
 }

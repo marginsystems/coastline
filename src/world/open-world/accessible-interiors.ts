@@ -102,6 +102,7 @@ export function buildAccessibleInteriors(world: World): AccessibleInteriorsView 
       offices.update(x, z);
       residences.update(x, z);
       hospitals.update(x, z);
+      homes.update(x, z);
       props.update(x, z);
       lights.update(x, y, z, isUnderRoof(world, x, y, z));
       for (const burst of glassBursts) {

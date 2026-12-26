@@ -1,5 +1,6 @@
 import { M } from '../dmath.ts';
 import type { DoorInput } from './doors.ts';
+import { layoutRooms, pieceSpan, type HomeRooms, type RoomWall } from './home-rooms.ts';
 import { nearestRoad, roadSample, type RoadIndex } from './roads.ts';
 import type { BuildingSolid } from './storefront.ts';
 import type { Block } from './world.ts';
@@ -13,10 +14,9 @@ export const HOME = {
   sill: 0.55,
   head: 2.48,
   openingOffset: 0.22,
-  partitionAt: 0.17,
-  passageWidth: 2,
   roadReach: 140,
   pictureWidthDivisor: 3,
+  windowDepth: 0.1,
 } as const;
 
 export interface RoomOpening {
@@ -27,14 +27,7 @@ export interface RoomOpening {
   readonly top: number;
 }
 
-export interface RoomWall {
-  readonly x: number;
-  readonly z: number;
-  readonly width: number;
-  readonly depth: number;
-  readonly bottom: number;
-  readonly top: number;
-}
+export type { RoomWall };
 
 export interface HomeLayout {
   readonly x: number;
@@ -45,9 +38,7 @@ export interface HomeLayout {
   readonly entry: RoomOpening;
   readonly window: RoomOpening;
   readonly shell: readonly RoomWall[];
-  readonly partitions: readonly RoomWall[];
-  readonly livingX: number;
-  readonly kitchenX: number;
+  readonly inside: HomeRooms;
 }
 
 export function layoutHome(block: Block, index: RoadIndex, form: number): HomeLayout {
@@ -87,29 +78,9 @@ export function layoutHome(block: Block, index: RoadIndex, form: number): HomeLa
     cursor = hi;
   }
   frontRun(cursor, right, 0, HOME.ceiling);
-  const passage = depth * (form < 2 ? HOME.partitionAt : -HOME.partitionAt);
-  const partitions = [
-    wall(-HOME.wall / 2, HOME.wall / 2, rear + HOME.wall, passage - HOME.passageWidth / 2, 0, HOME.ceiling),
-    wall(-HOME.wall / 2, HOME.wall / 2, passage + HOME.passageWidth / 2, front - HOME.wall, 0, HOME.ceiling),
-  ];
-  return { x, z, yaw, width, depth, entry, window, shell, partitions, livingX: window.x, kitchenX: entry.x };
+  const inside = layoutRooms({ width, depth, entryX: entry.x, outerWall: HOME.wall, ceiling: HOME.ceiling });
+  return { x, z, yaw, width, depth, entry, window, shell, inside };
 }
-
-const HOME_FURNITURE = {
-  sofaOffset: 0.65,
-  sofaWidth: 2.45,
-  sofaDepth: 1.15,
-  sofaHeight: 0.92,
-  tableOffsetZ: 1.57,
-  tableWidth: 1.26,
-  tableDepth: 0.77,
-  tableHeight: 0.44,
-  counterDepthShare: -0.56,
-  counterWidth: 2.73,
-  counterDepth: 0.72,
-  counterHeight: 1.0,
-  windowDepth: 0.1,
-} as const;
 
 export function homeSolids(plan: HomeLayout): readonly BuildingSolid[] {
   const c = M.cos(plan.yaw);
@@ -133,23 +104,21 @@ export function homeSolids(plan: HomeLayout): readonly BuildingSolid[] {
   for (const wall of plan.shell) {
     solids.push(toSolid(wall.x, wall.z, wall.width, wall.depth, wall.bottom, wall.top));
   }
-  for (const part of plan.partitions) {
+  for (const part of plan.inside.partitions) {
     solids.push(toSolid(part.x, part.z, part.width, part.depth, part.bottom, part.top));
   }
   solids.push(toSolid(
     plan.window.x,
     frontZ - HOME.wall * 0.5,
     plan.window.width,
-    HOME_FURNITURE.windowDepth,
+    HOME.windowDepth,
     plan.window.bottom,
     plan.window.top,
   ));
-  const sofaZ = frontZ * HOME_FURNITURE.sofaOffset;
-  solids.push(
-    toSolid(plan.livingX, sofaZ - 0.08, HOME_FURNITURE.sofaWidth, HOME_FURNITURE.sofaDepth, 0, HOME_FURNITURE.sofaHeight),
-    toSolid(plan.livingX, sofaZ + HOME_FURNITURE.tableOffsetZ, HOME_FURNITURE.tableWidth, HOME_FURNITURE.tableDepth, 0, HOME_FURNITURE.tableHeight),
-    toSolid(plan.kitchenX, frontZ * HOME_FURNITURE.counterDepthShare, HOME_FURNITURE.counterWidth, HOME_FURNITURE.counterDepth, 0, HOME_FURNITURE.counterHeight),
-  );
+  for (const piece of plan.inside.pieces) {
+    const [across, deep] = pieceSpan(piece);
+    solids.push(toSolid(piece.x, piece.z, across, deep, 0, piece.height));
+  }
   return solids;
 }
 

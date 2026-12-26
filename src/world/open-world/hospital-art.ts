@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { seededRandom } from '../random.ts';
 import { canvasTexture } from './grocery-mesh.ts';
+import { sheetGeometry } from './print-sheet.ts';
 
 export const HOSPITAL_ART = {
   size: 2048,
@@ -281,27 +282,6 @@ export interface Print {
   readonly yaw?: number;
 }
 
-export function printHeight(cell: HospitalCell, width: number): number {
-  const [, , w, h] = A.cells[cell];
-  return width * h / w;
-}
-
 export function hospitalPrints(prints: readonly Print[]): THREE.BufferGeometry {
-  const positions: number[] = [], normals: number[] = [], uvs: number[] = [], indices: number[] = [];
-  for (const { cell, at: [u, y, v], width, yaw = 0 } of prints) {
-    const [x0, y0, w, h] = A.cells[cell], tall = printHeight(cell, width), first = positions.length / 3, cos = Math.cos(yaw), sin = Math.sin(yaw);
-    for (const [s, t] of [[0, 0], [1, 0], [1, 1], [0, 1]] as const) {
-      const across = (s - 0.5) * width;
-      positions.push(u + across * cos, y + (t - 0.5) * tall, v - across * sin);
-      normals.push(sin, 0, cos);
-      uvs.push((x0 + A.inset + s * (w - 2 * A.inset)) / A.size, 1 - (y0 + A.inset + (1 - t) * (h - 2 * A.inset)) / A.size);
-    }
-    indices.push(first, first + 1, first + 2, first, first + 2, first + 3);
-  }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
-  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  geometry.setIndex(indices);
-  return geometry;
+  return sheetGeometry([A.size, A.size], A.inset, prints.map(({ cell, at, width, yaw }) => ({ rect: A.cells[cell], at, width, yaw })));
 }

@@ -25,6 +25,7 @@ export const INTERIOR_LOOK = {
     day: { zenith: [0.55, 0.85, 1.35], horizon: [1.3, 1.45, 1.6], shade: [0.03, 0.065, 0.02], leaf: [0.24, 0.37, 0.11], lawn: [0.3, 0.42, 0.14], bar: [0.72, 0.7, 0.66] },
     dusk: { zenith: [0.22, 0.24, 0.42], horizon: [1.15, 0.62, 0.34] },
     night: { zenith: [0.012, 0.018, 0.04], horizon: [0.035, 0.045, 0.075], leaf: [0.015, 0.024, 0.05], bar: [0.3, 0.26, 0.2], glare: [0.004, 0.005, 0.009] },
+    beach: { shore: 21, foam: 1.6, reach: 260, sand: [1.05, 0.86, 0.6], shallow: [0.26, 0.62, 0.66], deep: [0.07, 0.27, 0.42], surf: [1.25, 1.3, 1.28] },
   },
 } as const;
 
@@ -304,15 +305,38 @@ const vec3 = (parts: readonly [number, number, number]): string => `vec3(${parts
 
 const OUTLOOK = INTERIOR_LOOK.outlook;
 
-const OUTLOOK_GLSL = `${INTERIOR_NOISE_GLSL}
-vec3 outlook(vec3 from, vec3 ray, vec3 outward, float seed, float night) {
-  float facing = max(dot(ray, outward), 0.06);
+export type OutlookPlace = 'garden' | 'beach';
+
+const SKY_GLSL = `
+vec3 outlookSky(vec3 ray, float night) {
   float dusk = 4.0 * night * (1.0 - night);
-  vec3 at = from + ray * (${OUTLOOK.metres.toFixed(1)} / facing);
-  float along = dot(at.xz, vec2(-outward.z, outward.x));
   vec3 zenith = mix(mix(${vec3(OUTLOOK.day.zenith)}, ${vec3(OUTLOOK.night.zenith)}, night), ${vec3(OUTLOOK.dusk.zenith)}, dusk * 0.7);
   vec3 horizon = mix(mix(${vec3(OUTLOOK.day.horizon)}, ${vec3(OUTLOOK.night.horizon)}, night), ${vec3(OUTLOOK.dusk.horizon)}, dusk * 0.7);
-  vec3 sky = mix(horizon, zenith, smoothstep(0.02, 0.75, ray.y));
+  return mix(horizon, zenith, smoothstep(0.02, 0.75, ray.y));
+}`;
+
+const BEACH_GLSL = `${INTERIOR_NOISE_GLSL}${SKY_GLSL}
+vec3 outlook(vec3 from, vec3 ray, vec3 outward, float seed, float night) {
+  vec3 sky = outlookSky(ray, night), light = mix(vec3(1.0), ${vec3(OUTLOOK.night.leaf)}, night);
+  float drop = max(-ray.y, 0.0001);
+  vec3 ground = ray * (max(from.y, 0.0) / drop);
+  float out0 = dot(ground, outward), along = dot(from.xz + ground.xz, vec2(-outward.z, outward.x));
+  float shore = ${OUTLOOK.beach.shore.toFixed(1)} + 3.0 * intNoise(vec2(along * 0.09, seed)), past = out0 - shore, soft = max(fwidth(past), 0.05);
+  vec3 sand = ${vec3(OUTLOOK.beach.sand)} * (0.86 + 0.22 * intNoise((from.xz + ground.xz) * 1.7)) * mix(1.0, 0.72, smoothstep(-3.5, 0.0, past));
+  vec3 water = mix(${vec3(OUTLOOK.beach.shallow)}, ${vec3(OUTLOOK.beach.deep)}, smoothstep(0.0, 60.0, past)) * (0.9 + 0.2 * intNoise(vec2(along * 0.12, past * 0.5)));
+  float foam = 1.0 - smoothstep(0.0, ${OUTLOOK.beach.foam.toFixed(1)}, abs(past - 0.8));
+  vec3 view = mix(sand, mix(water, ${vec3(OUTLOOK.beach.surf)}, foam * 0.8), smoothstep(-soft, soft, past));
+  float far = smoothstep(${(OUTLOOK.beach.shore * 2).toFixed(1)}, ${OUTLOOK.beach.reach.toFixed(1)}, length(ground.xz));
+  return mix(mix(view * light, sky, far * 0.35), sky, smoothstep(-0.0035, 0.0005, ray.y));
+}
+`;
+
+const GARDEN_GLSL = `${INTERIOR_NOISE_GLSL}${SKY_GLSL}
+vec3 outlook(vec3 from, vec3 ray, vec3 outward, float seed, float night) {
+  float facing = max(dot(ray, outward), 0.06);
+  vec3 at = from + ray * (${OUTLOOK.metres.toFixed(1)} / facing);
+  float along = dot(at.xz, vec2(-outward.z, outward.x));
+  vec3 sky = outlookSky(ray, night);
   float crown = ${OUTLOOK.crown[0].toFixed(2)} + ${OUTLOOK.crown[1].toFixed(2)} * intNoise(vec2(along * 0.21, seed)) + ${OUTLOOK.crown[2].toFixed(2)} * intNoise(vec2(along * 1.4, seed + 7.0));
   vec3 light = mix(vec3(1.0), ${vec3(OUTLOOK.night.leaf)}, night);
   float clump = 0.6 * intNoise(vec2(along, at.y) * 1.3) + 0.4 * intNoise(vec2(along, at.y) * 4.7);
@@ -325,10 +349,10 @@ vec3 outlook(vec3 from, vec3 ray, vec3 outward, float seed, float night) {
 }
 `;
 
-export function interiorOutlook(): THREE.MeshBasicMaterial {
+export function interiorOutlook(place: OutlookPlace = 'garden'): THREE.MeshBasicMaterial {
   const bundle = getLightmassAtlas();
   const material = markInteriorMaterial(new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false }));
-  material.customProgramCacheKey = () => 'interior-outlook';
+  material.customProgramCacheKey = () => `interior-outlook|${place}`;
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uIntNight = bundle.nightMix;
     shader.vertexShader = shader.vertexShader
@@ -356,7 +380,7 @@ varying vec3 vPaneRay;
 varying vec3 vPaneOut;
 varying vec2 vPaneUv;
 varying vec2 vPaneSize;
-${OUTLOOK_GLSL}`)
+${place === 'beach' ? BEACH_GLSL : GARDEN_GLSL}`)
       .replace('#include <opaque_fragment>', `vec3 paneRay = normalize((vec4(vPaneRay, 0.0) * viewMatrix).xyz);
 outgoingLight = outlook(vPaneAt, paneRay, normalize(vPaneOut), vPane.z, uIntNight) + ${vec3(OUTLOOK.night.glare)} * uIntNight;
 vec2 paneCell = vPaneUv * vPane.xy;
