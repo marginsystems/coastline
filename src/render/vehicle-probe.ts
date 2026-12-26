@@ -48,14 +48,18 @@ export class VehicleProbe {
   private lastEnvironmentKey = Number.NaN;
   private interval = 0;
   private ready = false;
+  private readonly filter: Pick<THREE.PMREMGenerator, 'fromCubemap' | 'dispose'>;
+  private filtered: THREE.WebGLRenderTarget | null = null;
 
   constructor(
     renderer: ProbeRenderer,
     scene: THREE.Scene,
     venue: THREE.Group,
     dome: THREE.Mesh,
+    filter: Pick<THREE.PMREMGenerator, 'fromCubemap' | 'dispose'>,
   ) {
     this.renderer = renderer;
+    this.filter = filter;
     this.scene = scene;
     this.camera.layers.set(PROBE.layer);
     this.camera.coordinateSystem = renderer.coordinateSystem;
@@ -96,6 +100,11 @@ export class VehicleProbe {
     await Promise.all(compiled);
   }
 
+  private filterCapture(): THREE.Texture {
+    this.filtered = this.filter.fromCubemap(this.target.texture, this.filtered);
+    return this.filtered.texture;
+  }
+
   prime(): THREE.Texture | null {
     if (this.interval <= 0) return null;
     const { renderer } = this;
@@ -107,8 +116,7 @@ export class VehicleProbe {
       renderer.clear();
     }
     renderer.setRenderTarget(previous, previousFace, previousMip);
-    this.target.texture.needsPMREMUpdate = true;
-    return this.target.texture;
+    return this.filterCapture();
   }
 
   invalidate(): void {
@@ -146,25 +154,26 @@ export class VehicleProbe {
       }
       await yieldStep();
     }
-    this.target.texture.needsPMREMUpdate = true;
+    const reflection = this.filterCapture();
     this.face = 0;
     this.faceCooldown = 0;
     this.nextCapture = seconds + this.interval;
     this.lastCaptureSeconds = seconds;
     this.lastEnvironmentKey = environmentKey;
     this.ready = true;
-    return this.target.texture;
+    return reflection;
   }
 
   update(x: number, y: number, z: number, seconds: number, mirror: THREE.IUniform<number>, observer: THREE.PerspectiveCamera | null, environmentKey = 0): THREE.Texture | null {
     if (this.interval <= 0) return null;
+    const previousReflection = this.ready ? this.filtered?.texture ?? null : null;
     if (observer) {
       this.viewProjection.multiplyMatrices(observer.projectionMatrix, observer.matrixWorldInverse);
       this.view.setFromProjectionMatrix(this.viewProjection, observer.coordinateSystem);
       this.carBounds.center.set(x, y + PROBE.height, z);
       if (!this.view.intersectsSphere(this.carBounds)) {
         this.face = 0;
-        return this.ready ? this.target.texture : null;
+        return previousReflection;
       }
     }
     if (this.face === 0) {
@@ -173,8 +182,8 @@ export class VehicleProbe {
       const envChanged = environmentKey !== this.lastEnvironmentKey;
       const moved = travelled >= PROBE.moveThreshold || lifted >= PROBE.verticalThreshold;
       if (this.ready && !envChanged) {
-        if (!moved && seconds - this.lastCaptureSeconds < PROBE.idleRefreshSeconds) return this.target.texture;
-        if (seconds < this.nextCapture && travelled < PROBE.refreshTravel) return this.target.texture;
+        if (!moved && seconds - this.lastCaptureSeconds < PROBE.idleRefreshSeconds) return previousReflection;
+        if (seconds < this.nextCapture && travelled < PROBE.refreshTravel) return previousReflection;
       }
       this.camera.position.set(x, y + PROBE.height, z);
       this.camera.updateMatrixWorld(true);
@@ -183,7 +192,7 @@ export class VehicleProbe {
     if (this.face > 0 && this.ready) {
       if (this.faceCooldown > 0) {
         this.faceCooldown -= 1;
-        return this.target.texture;
+        return previousReflection;
       }
       this.faceCooldown = PROBE.faceStride - 1;
     }
@@ -210,16 +219,19 @@ export class VehicleProbe {
 
     this.face = (this.face + 1) % this.camera.children.length;
     if (this.face === 0) {
-      this.target.texture.needsPMREMUpdate = true;
+      const reflection = this.filterCapture();
       this.nextCapture = seconds + this.interval;
       this.lastCaptureSeconds = seconds;
       this.lastEnvironmentKey = environmentKey;
       this.ready = true;
+      return reflection;
     }
-    return this.ready ? this.target.texture : null;
+    return previousReflection;
   }
 
   dispose(): void {
+    this.filtered?.dispose();
+    this.filter.dispose();
     this.target.dispose();
   }
 }

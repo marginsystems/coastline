@@ -11,6 +11,7 @@ import { skyEnvironment } from './sky-environment.ts';
 import { createSkyRotation, loadSkyPanorama, skyProjection, SKY_PANORAMA_GLSL } from './sky-panorama.ts';
 import { STAR_FIELD, STAR_FIELD_GLSL, withoutStars } from './star-field.ts';
 import { streetLight } from './street-light.ts';
+import { skyMomentDelta, streetProbeBlend, streetProbeUniforms } from './street-probes.ts';
 
 export const NIGHT = {
   moonDirection: [0.35, 0.5, -0.8],
@@ -215,6 +216,10 @@ export function loadNightPhoto(): Promise<THREE.DataTexture | null> {
 
 export function daySkyFill(clouds: number, sunset: number): number {
   return lerp(lerp(DAY.skyFill, DAY.sunsetSkyFill, sunset), lerp(DAY.stormFill, DAY.sunsetStormFill, sunset), clouds * clouds);
+}
+
+export function probeLightRatio(target: THREE.Color, live: THREE.Color, reference: THREE.Color, intensity: number): void {
+  target.setRGB(live.r / reference.r, live.g / reference.g, live.b / reference.b).multiplyScalar(intensity);
 }
 
 export function createNightSky(scene: THREE.Scene, renderer: THREE.WebGLRenderer, initiallyActive = true, lighting: 'circuit' | 'town' = 'circuit'): NightSky {
@@ -444,14 +449,19 @@ export function createNightSky(scene: THREE.Scene, renderer: THREE.WebGLRenderer
       probeClouds = state.clouds;
       probeSunset = chosen;
       applyEnvironment();
+      streetProbeUniforms.uStreetProbeBlend.value = streetProbeBlend(performance.now());
+      skyMomentDelta(streetProbeUniforms.uOpenSkyMoment.value, scene.environmentRotation, state.day, streetProbeUniforms.uSkyMomentDelta.value);
       moon.direction.copy(shadowSunDirection);
       const clearSun = lerp(DAY.sunIntensity, DAY.sunsetSunIntensity, s);
-      moon.light.intensity = lerp(dark.moonIntensity * (1 - state.clouds * 0.5), lerp(clearSun, DAY.stormSunIntensity, state.clouds * state.clouds), state.day);
+      const sunPower = lerp(clearSun, DAY.stormSunIntensity, state.clouds * state.clouds);
+      moon.light.intensity = lerp(dark.moonIntensity * (1 - state.clouds * 0.5), sunPower, state.day);
       activeSunColour.copy(sunColour).lerp(sunsetSunColour, s);
       moon.light.color.copy(moonColour).lerp(activeSunColour, state.day);
       moon.light.shadow.radius = lerp(...DAY.streetShadowRadius, state.clouds * state.clouds);
-      fill.intensity = lerp(dark.skyFill, daySkyFill(state.clouds, s), state.day);
+      const skyPower = daySkyFill(state.clouds, s);
+      fill.intensity = lerp(dark.skyFill, skyPower, state.day);
       activeSkyFill.copy(dayFill).lerp(stormSky, state.clouds * state.clouds).lerp(sunsetFill, s);
+      probeLightRatio(streetProbeUniforms.uProbeSunTint.value, activeSunColour, sunColour, sunPower / DAY.sunIntensity);
       fill.color.copy(nightFill).lerp(activeSkyFill, state.day);
       daylightBounce.copy(dayBounce).lerp(sunsetBounce, s).lerp(stormBounce, state.clouds);
       fill.groundColor.copy(nightBounce).lerp(daylightBounce, state.day);

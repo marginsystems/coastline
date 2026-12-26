@@ -29,6 +29,7 @@ import { createSteadyShadows } from '../three-kit/steady-shadows.ts';
 import { bindTextureTranscoder } from '../world/model-loader.ts';
 import { loadedDecodedTextures } from '../world/surfaces.ts';
 import { buildingSunUniforms } from './building-sun.ts';
+import { streetProbeUniforms } from './street-probes.ts';
 import { collectFirstDraws, drawForFirstTime, drawInBatches, drawsSettled, programsHeld } from './first-draws.ts';
 import {
   collectCompileTargets,
@@ -632,6 +633,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
       const textureQueue = new Set<THREE.Texture>(loadedDecodedTextures());
       if (buildingSunUniforms.uBuildingSunPages.value) textureQueue.add(buildingSunUniforms.uBuildingSunPages.value);
       if (buildingSunUniforms.uBuildingSunDepth.value) textureQueue.add(buildingSunUniforms.uBuildingSunDepth.value);
+      if (streetProbeUniforms.uStreetProbes.value) textureQueue.add(streetProbeUniforms.uStreetProbes.value);
       for (const tex of collectCompileTextures(root)) textureQueue.add(tex);
       const uploadedTextures = new Set<THREE.Texture>();
       const textureList = [...textureQueue];

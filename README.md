@@ -107,7 +107,7 @@ npm run qa
 | `sim/` | Pure deterministic 120 Hz simulation (Malibu world/roads/curbs, Rainline arcade car & suspension, Rapier 3D KCC + built-piece colliders, CC0 boarding choreography, building grid + hammer, weapons, loot, chests, parachuting supply drops, roaming bots, Malibu PD). Zero Three.js or DOM. |
 | `src/` | Three.js WebGL2 reversed-depth renderer, verbatim Rainline Malibu venue/shaders/storm/puddles/audio/HUD, Quaternius CC0 character locomotion + 2-bone IK + weapon/hammer/heal poses, 3D loot/chest/supply-drop/build FX, and on-foot HUD. |
 | `net/` | Shared multiplayer protocol (`protocol.ts`). |
-| `blender/` | Offline Blender 4.4 scripts for car build, coastal scans, and CC0 UAL2 animation retargeting. |
+| `blender/` | Offline Blender 4.4 scripts for car build, coastal scans, [street lighting](blender/STREET_LIGHTING.md) and CC0 UAL2 animation retargeting. |
 | `public/` | 100% open-source models, PBR textures, HDRI skies, and CC0/MIT audio (every file verified against [ASSETS.md](ASSETS.md)). Optional private audio overlays go in git-ignored `public/local/`. |
 | `test/` | Static code rules (`rules.test.ts`) and 1:1 open-source asset licence gate (`assets.test.ts`). |
 

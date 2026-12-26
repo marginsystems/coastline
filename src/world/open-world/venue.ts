@@ -422,7 +422,11 @@ export function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWor
   const batches = [interiors.group, residences.houses, residences.cars, residences.furniture, parks.pieces, hills.group, palms.group, streetRealism.group, drains, wells, buildings.group, grocery.group, surfRacks.group, beachfront.group, cityLotLife.group, neon.group];
   if (townTrees) batches.push(townTrees.group);
   const views = instanceViews(stage.scene, [...batches, ground.group, shrubs.group], sky.coastalSun?.light);
-  for (const receiver of [residences.group, parks.pieces, gutters.group, drains, wells, ground.group, roads.group, hills.group, buildings.group, storefronts.group, beachfront.group, garages.group, latigo.group, grocery.group, cityLotLife.group, neon.group]) {
+  for (const receiver of [
+    residences.group, parks.pieces, gutters.group, drains, wells, ground.group, roads.group, hills.group, buildings.group,
+    storefronts.group, beachfront.group, garages.group, latigo.group, grocery.group, cityLotLife.group, neon.group,
+    streets.group, wear.group, roadShoulders, redCurbs.group,
+  ]) {
     receiveBuildingSun(receiver);
   }
   for (const staticPart of [

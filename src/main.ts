@@ -140,7 +140,7 @@ async function boot(): Promise<void> {
   const heroCar = createHeroCarManager({ scene: stage.scene, initialCoupe: carVisual, initialId: bootVehicle.id, initialPaint, onPrepareRoot: receiveBuildingSun, compile: compileNextFrame });
   const remoteVehicles = createRemoteVehicleFleet({ scene: stage.scene, onPrepareRoot: receiveBuildingSun, compile: compileNextFrame });
   if (parkedFleet) stage.scene.add(parkedFleet.group);
-  const vehicleProbe = new VehicleProbe(stage.renderer, stage.scene, venue.group, venue.sky.dome);
+  const vehicleProbe = new VehicleProbe(stage.renderer, stage.scene, venue.group, venue.sky.dome, new THREE.PMREMGenerator(stage.renderer));
   progress.setTarget(BOOT_MILESTONES.physics, 'Starting traffic', 'Setting up driving physics');
   await progress.yieldFrame();
   const sim = createCoastlineSim({ seed: 4242, RAPIER, traffic: openWorld.activity.cars, malibu: openWorld.world, initialMode: 'freeroam', startInCar: true });

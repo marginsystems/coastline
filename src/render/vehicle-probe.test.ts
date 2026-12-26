@@ -25,12 +25,31 @@ test('vehicle probe reflects sky dome, buildings, and skyline while skipping ins
     compileAsync: () => Promise.resolve(scene),
     shadowMap: { enabled: false, autoUpdate: false, needsUpdate: false, type: THREE.PCFShadowMap, render: () => undefined },
   };
-  const probe = new VehicleProbe(rendererStub, scene, venue, dome);
+  const filtered = new THREE.WebGLRenderTarget(768, 1024, { type: THREE.HalfFloatType });
+  filtered.texture.mapping = THREE.CubeUVReflectionMapping;
+  let disposed = false, released = false;
+  filtered.addEventListener('dispose', () => { released = true; });
+  let renderedFaces = 0;
+  const filteredAt: number[] = [];
+  const probe = new VehicleProbe(rendererStub, scene, venue, dome, {
+    fromCubemap(source, reuse) {
+      assert.equal(reuse, filteredAt.length === 0 ? null : filtered);
+      assert.equal(source.type, THREE.HalfFloatType);
+      assert.equal(source.images.length, 6);
+      for (const face of source.images) {
+        assert.ok(face && typeof face === 'object' && 'width' in face && 'height' in face);
+        assert.equal(face.width, 256);
+        assert.equal(face.height, 256);
+      }
+      filteredAt.push(renderedFaces);
+      return filtered;
+    },
+    dispose() { disposed = true; },
+  });
   assert.equal(dome.layers.isEnabled(2), true);
   assert.equal(building.layers.isEnabled(2), true);
   assert.equal(skyline.layers.isEnabled(2), true);
   assert.equal(streetClutter.layers.isEnabled(2), false);
-  let renderedFaces = 0;
   const shadowed: boolean[] = [];
   rendererStub.render = () => { renderedFaces += 1; shadowed.push(rendererStub.shadowMap.needsUpdate); };
   assert.equal(probe.prime(), null);
@@ -42,16 +61,19 @@ test('vehicle probe reflects sky dome, buildings, and skyline while skipping ins
   const tex = await probe.captureAll(0, 0, 0, 0, mirror, 1, async () => { steps += 1; assert.equal(mirror.value, 1); });
   assert.ok(tex !== null);
   assert.equal(primed, tex);
-  assert.ok(tex instanceof THREE.CubeTexture);
+  assert.equal(tex, filtered.texture);
+  assert.equal(tex.mapping, THREE.CubeUVReflectionMapping);
   assert.equal(tex.type, THREE.HalfFloatType);
-  assert.equal(tex.images.length, 6);
-  for (const face of tex.images) {
-    assert.equal(face.width, 256);
-    assert.equal(face.height, 256);
-  }
   assert.equal(renderedFaces, 6);
   assert.equal(steps, 6);
   assert.deepEqual(shadowed, [true, false, false, false, false, false]);
   assert.equal(rendererStub.shadowMap.needsUpdate, false);
+  assert.deepEqual(filteredAt, [0, 6]);
+  for (let i = 0; i < 30 && renderedFaces < 12; i++) {
+    assert.equal(probe.update(8, 0, 0, 1 + i / 60, mirror, null, 1), tex);
+    assert.equal(mirror.value, 1);
+  }
+  assert.deepEqual(filteredAt, [0, 6, 12]);
   probe.dispose();
+  assert.ok(released && disposed);
 });

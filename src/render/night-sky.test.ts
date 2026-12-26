@@ -1,9 +1,23 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { DISTANT_RANGES, rangeHaze } from '../world/open-world/distant-ranges.ts';
-import { daySkyFill, townFogDensity } from './night-sky.ts';
+import { Color } from 'three';
+import { daySkyFill, probeLightRatio, townFogDensity } from './night-sky.ts';
 
 const hidden = (density: number, metres: number): number => 1 - Math.exp(-((density * metres) ** 2));
+
+test('reflected sunlight follows the live source strength and color without leaving residual light', () => {
+  const tint = new Color(), day = new Color(0xffe6c8), dusk = new Color(0xffa46d);
+  probeLightRatio(tint, day, day, 1);
+  assert.deepEqual(tint.toArray(), [1, 1, 1]);
+  probeLightRatio(tint, day, day, 0.5);
+  assert.deepEqual(tint.toArray(), [0.5, 0.5, 0.5]);
+  probeLightRatio(tint, dusk, day, 0.5);
+  assert.equal(tint.r, 0.5);
+  assert.ok(tint.r > tint.g && tint.g > tint.b);
+  probeLightRatio(tint, day, day, 0);
+  assert.deepEqual(tint.toArray(), [0, 0, 0]);
+});
 
 test('cloud cover brightens the sky light by day, because the sky takes over from the sun', () => {
   assert.ok(daySkyFill(0.5, 0) > daySkyFill(0.13, 0));

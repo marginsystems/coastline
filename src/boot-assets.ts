@@ -13,6 +13,7 @@ import type { GameSettings } from './hud/game-settings.ts';
 import { readStorage } from './page.ts';
 import type { AtmosphereController } from './render/atmosphere-control.ts';
 import { loadBuildingSun, receiveBuildingSun } from './render/building-sun.ts';
+import { loadStreetProbes } from './render/street-probes.ts';
 import { FULL_QUALITY } from './render/quality.ts';
 import type { Stage } from './render/stage.ts';
 import { carModelOptionsFor } from './world/hero-car-manager.ts';
@@ -76,6 +77,7 @@ export function startBootAssets(stage: Stage, heroPaint: string, vehicleId: Play
   const buildingSun = loadBuildingSun().catch((error: unknown) => {
     console.warn('Could not load the Malibu building shadow bake.', error);
   });
+  void loadStreetProbes();
   return { rapier, surfaceScans, townTrees, carVisual, rigPool, buildingSun, parkedFleet };
 }
 

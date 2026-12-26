@@ -108,7 +108,6 @@ export async function bakeStreetLightInSlices(blocks: readonly Mass[], shops?: S
 }
 
 export const STREET_BOUNCE = `
-#include <aomap_fragment>
 vec2 streetUv = (vBuildingSunWorld.xz + streetNormal.xz * 1.55 - uStreetExtent.xy) / uStreetExtent.zw;
 vec4 horizon = texture2D(uStreetSky, streetUv);
 float streetHeight = max(0.0, vBuildingSunWorld.y);
@@ -121,5 +120,10 @@ vec3 coolFacade = vec3(0.28, 0.35, 0.43) * horizon.b * (1.0 + wallFacing);
 vec3 bouncedSky = vec3(1.0) - occluded * mix(${glsl(SHADE.occlusion)}, ${glsl(SHADE.dayOcclusion)}, uStreetDay);
 bouncedSky += ${glsl(SHADE.dayBounce)} * uStreetDay * occluded;
 bouncedSky += (warmFacade + coolFacade + vec3(0.11, 0.075, 0.045) * pavement) * streetFalloff;
-reflectedLight.indirectDiffuse *= bouncedSky * (1.0 - streetContact * 0.18);
-reflectedLight.indirectSpecular *= 1.0 - occluded * (0.16 + 0.28 * roughnessFactor) - streetContact * 0.12;`;
+vec3 liveStreetSky = reflectedLight.indirectDiffuse;
+reflectedLight.indirectDiffuse *= bouncedSky;
+sampleStreetProbes(vBuildingSunWorld, inverseTransformDirection(geometryNormal, viewMatrix), streetNormal, uStreetDay,
+  liveStreetSky, reflectedLight.indirectDiffuse, occluded, material.diffuseContribution);
+reflectedLight.indirectDiffuse *= 1.0 - streetContact * 0.18;
+reflectedLight.indirectSpecular *= 1.0 - occluded * (0.16 + 0.28 * roughnessFactor) - streetContact * 0.12;
+#include <aomap_fragment>`;

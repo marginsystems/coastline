@@ -59,6 +59,7 @@ test('paint and glass share the water film while keeping distinct materials and 
     assert.match(shader.fragmentShader, /clearcoatNormal = normalize\(clearcoatNormal \+ surfaceTilt\)/);
     assert.match(shader.fragmentShader, /localReflection\(p, ray/);
     assert.match(shader.fragmentShader, /buildingSunVisibility\(vBuildingSunWorld/);
+    assert.match(shader.fragmentShader, /sampleStreetProbes\(vBuildingSunWorld/);
     assert.match(shader.fragmentShader, /sampleNeonVolume\(neonSampleAt/);
   }
   finish.update(1, 10, 2);
