@@ -10,7 +10,21 @@ export const RESIDENCE_FINISH = {
   palette: 4,
 } as const;
 
+export const RESIDENCE_RIDGES = {
+  batten: { pixels: 0.9, every: 0.42, half: 0.028, edge: 0.007, rise: 0.02, gutter: 0.049, gutterEdge: 0.014, gutterShade: 0.4 },
+  seam: { pixels: 1.5, every: 0.45, half: 0.017, edge: 0.01, rise: 0.03, shine: 0.12 },
+} as const;
+
+const metres = (value: number): string => value.toFixed(3);
+
 const is = (skin: keyof typeof SKIN): string => `abs(vSkin.x - ${SKIN[skin].toFixed(1)}) < 0.5`;
+
+export const RIDGE_GLSL = `
+float skinRidge(float away, float reach, float edge, float spread) {
+  float soft = max(edge, spread);
+  return (1.0 - smoothstep(reach - soft, reach + soft, away)) * min(1.0, reach / soft);
+}
+float skinAway(float at, float every) { return abs(fract(at / every) - 0.5) * every; }`;
 
 const PATTERN = `${HEDGE_BARE_GLSL}
 varying highp vec2 vSkinGround;
@@ -30,7 +44,8 @@ float skinNoise(vec2 p) {
 }
 float skinFade(float period, float foot) { return 1.0 - smoothstep(0.22, 0.75, foot / period); }
 float skinLip(float t, float period, float foot) { return (1.0 - t) * smoothstep(0.0, max(0.08, 2.5 * foot / period), t); }
-vec3 skinPattern(vec2 p, float foot) {
+${RIDGE_GLSL}
+vec3 skinPattern(vec2 p, float foot, float sideFoot) {
   float broad = skinNoise(p * 0.55 + vSkinSeed * 41.0) * 0.6 + skinNoise(p * 2.3 + vSkinSeed * 17.0) * 0.4;
   if (${is('stucco')}) {
     float fine = skinFade(0.05, foot);
@@ -42,9 +57,10 @@ vec3 skinPattern(vec2 p, float foot) {
     return vec3(skinLip(t, 0.18, foot) * 0.016 * near, mix(0.95, (0.94 + 0.08 * board) * (1.0 - 0.34 * smoothstep(0.86, 0.99, t)), near) * (0.97 + 0.05 * broad), 0.0);
   }
   if (${is('batten')}) {
-    float t = abs(fract(p.x / 0.42) - 0.5) * 2.0, near = skinFade(0.42, foot);
-    float ridge = 1.0 - smoothstep(0.1, 0.17, t);
-    return vec3(ridge * 0.02 * near, mix(0.95, 1.0 - 0.24 * smoothstep(0.13, 0.17, t) * (1.0 - smoothstep(0.17, 0.3, t)), near), 0.0);
+    float away = skinAway(p.x, ${metres(RESIDENCE_RIDGES.batten.every)}), spread = ${metres(RESIDENCE_RIDGES.batten.pixels)} * sideFoot, near = skinFade(${metres(RESIDENCE_RIDGES.batten.every)}, sideFoot);
+    float ridge = skinRidge(away, ${metres(RESIDENCE_RIDGES.batten.half)}, ${metres(RESIDENCE_RIDGES.batten.edge)}, spread);
+    float gutter = max(0.0, skinRidge(away, ${metres(RESIDENCE_RIDGES.batten.gutter)}, ${metres(RESIDENCE_RIDGES.batten.gutterEdge)}, spread) - ridge);
+    return vec3(ridge * ${metres(RESIDENCE_RIDGES.batten.rise)} * near, mix(0.95, 1.0 - ${metres(RESIDENCE_RIDGES.batten.gutterShade)} * gutter, near), 0.0);
   }
   if (${is('shingle')}) {
     float row = floor(p.y / 0.2), t = fract(p.y / 0.2), near = skinFade(0.22, foot);
@@ -59,8 +75,9 @@ vec3 skinPattern(vec2 p, float foot) {
     return vec3((dome * 0.07 + skinLip(t, 0.4, foot) * 0.018) * near, mix(0.78, (0.72 + 0.4 * tile) * mix(0.42, 1.0, smoothstep(0.0, 0.55, dome)) * mix(0.66, 1.0, smoothstep(0.0, 0.09, t)), near) * (0.92 + 0.14 * broad), 0.0);
   }
   if (${is('seam')}) {
-    float t = abs(fract(p.x / 0.45) - 0.5) * 2.0, near = skinFade(0.45, foot);
-    return vec3(smoothstep(0.88, 0.97, t) * 0.03 * near, 0.95 + 0.06 * broad, -0.4);
+    float away = skinAway(p.x + ${metres(RESIDENCE_RIDGES.seam.every / 2)}, ${metres(RESIDENCE_RIDGES.seam.every)}), spread = ${metres(RESIDENCE_RIDGES.seam.pixels)} * sideFoot, near = skinFade(${metres(RESIDENCE_RIDGES.seam.every)}, sideFoot);
+    float ridge = skinRidge(away, ${metres(RESIDENCE_RIDGES.seam.half)}, ${metres(RESIDENCE_RIDGES.seam.edge)}, spread);
+    return vec3(ridge * ${metres(RESIDENCE_RIDGES.seam.rise)} * near, 0.95 + 0.06 * broad + ${metres(RESIDENCE_RIDGES.seam.shine)} * ridge * near, -0.4);
   }
   if (${is('brick')}) {
     float row = floor(p.y / 0.075), near = skinFade(0.1, foot), x = p.x / 0.225 + mod(row, 2.0) * 0.5;
@@ -147,7 +164,7 @@ vColor = vec4(color * skinCoat, 1.0);`);
       .replace('#include <color_fragment>', `#include <color_fragment>
 vec2 skinStep = fwidth(vSkinPoint);
 float skinFoot = max(skinStep.x, skinStep.y);
-vec3 skinLook = skinPattern(vSkinPoint, skinFoot);
+vec3 skinLook = skinPattern(vSkinPoint, skinFoot, skinStep.x);
 diffuseColor.rgb *= skinLook.y;
 float skinGlass = 0.0, skinGlow = 0.0;
 vec3 skinRoom = vec3(0.0);
