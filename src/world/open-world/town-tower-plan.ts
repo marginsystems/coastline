@@ -43,7 +43,7 @@ export interface TowerPart {
   readonly tint: number;
   readonly axis?: Triplet;
   readonly panelRun?: number;
-  readonly roof?: true;
+  readonly finish?: 'roof' | 'poured';
 }
 
 export interface TowerLift {
@@ -97,7 +97,7 @@ function frameSection(parts: TowerPart[], section: TownTowerSection, moduleHeigh
   const tint = frame.colours[facadeForm] ?? frame.colours[0];
   const rail = frame.rail[facadeForm] ?? frame.rail[0];
   const residential = facadeForm === 0 || facadeForm === 2;
-  parts.push({ at: [x, base + height + frame.rim / 2 - frame.rimSeat, z], size: [width + frame.rim, frame.rim, depth + frame.rim], tint, roof: true });
+  parts.push({ at: [x, base + height + frame.rim / 2 - frame.rimSeat, z], size: [width + frame.rim, frame.rim, depth + frame.rim], tint, finish: 'roof' });
   if (facadeForm === 3) {
     box(parts, [x + width / 2, base + height / 2 + frame.roof / 2, z], [frame.fins.reach, height + frame.roof, depth * frame.edge], tint);
   }
@@ -192,7 +192,8 @@ function erectCrane(parts: TowerPart[], x: number, z: number, from: number, roof
   return { pivot: [x, mastTop, z], turn: index % 2 === 0 ? crane.turnEven : crane.turnOdd, phase: index * crane.phaseStep, jib };
 }
 
-function construction(parts: TowerPart[], block: Block, index: number): TownCrane {
+function construction(finished: TowerPart[], block: Block, index: number): TownCrane {
+  const parts: TowerPart[] = [];
   const [x, z] = centre(block);
   const { deck, podium, crane } = TOWN_TOWERS;
   const width = (block.maxX - block.minX) * deck.width;
@@ -214,7 +215,9 @@ function construction(parts: TowerPart[], block: Block, index: number): TownCran
   box(parts, [x, roof + deck.screenLift, z + depth / 2], [width, deck.screenHeight, deck.screenThickness], deck.screen);
   const cx = x - width * crane.deckInset / 2;
   const cz = z - depth * crane.deckInset / 2;
-  return erectCrane(parts, cx, cz, podium, roof, index);
+  const tower = erectCrane(parts, cx, cz, podium, roof, index);
+  finished.push(...parts.map((part) => ({ ...part, finish: 'poured' as const })));
+  return tower;
 }
 
 export function planTownTowers(world: World): TownTowerLayout {

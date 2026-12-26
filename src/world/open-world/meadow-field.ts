@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { contourGeometry } from '../../render/contour.ts';
 import { groundLift } from '../ground-layers.ts';
-import { MEADOW_GROUND } from './lush-grass.ts';
+import { MEADOW_GROUND } from './meadow-ground.ts';
 import { planarHillUvs } from './hill-terrain.ts';
 
 export const MEADOW_FIELD = { columnsPerCell: 8, tolerance: 0.015 } as const;

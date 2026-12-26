@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { groundShineGlsl } from '../ground-shine.ts';
+import type { World } from '../../../sim/world/world.ts';
 import { surfaceUrl, tiledTexture } from '../surfaces.ts';
+import { MEADOW_GLSL, MEADOW_GROUND, meadowArt } from './meadow-ground.ts';
+import { openLandUniforms } from './open-land.ts';
 
 export const HILL_TERRAIN = {
   groundMetres: 26,
@@ -38,6 +41,7 @@ export const HILL_TERRAIN = {
     flat: [0.6, 3],
     share: 0.95,
   },
+  foot: { rise: [0.4, 5.2], ragged: 3.4 },
   undergrowth: { colour: [0.052, 0.05, 0.024], share: 0.72, rockShow: 0.35, textureShare: [0.6, 1.4] },
 } as const;
 
@@ -62,7 +66,10 @@ export function planarHillUvs(geometry: THREE.BufferGeometry, metres: number = H
 }
 
 const FRAGMENT_PARS = `#include <common>
+${MEADOW_GLSL}
 uniform sampler2D uHillRock;
+uniform sampler2D uMeadowArt;
+uniform vec3 uMeadowTint;
 varying vec3 vHillWorld;
 varying vec3 vHillNormal;
 varying float vHillBrush;
@@ -108,6 +115,9 @@ hillGround *= mix(vec3(1.0), vec3(${glslList(HILL_TERRAIN.branchShade)}), brush)
 vec3 hillSurface = mix(hillGround, stone, hillRockShare);
 vec3 hillLitter = vec3(${glslList(HILL_TERRAIN.undergrowth.colour)}) * mix(${glslList(HILL_TERRAIN.undergrowth.textureShare)}, clamp(dot(hillNear, vec3(1.0)) * 1.4, 0.0, 1.0));
 diffuseColor.rgb *= mix(hillSurface, hillLitter, hillScrub * ${glslFloat(HILL_TERRAIN.undergrowth.share)} * (1.0 - hillRockShare * ${glslFloat(HILL_TERRAIN.undergrowth.rockShow)}));
+vec2 footAt = vHillWorld.xz / ${glslFloat(MEADOW_GROUND.tileMetres)}, footDx = dFdx(footAt), footDy = dFdy(footAt);
+float hillFoot = (1.0 - smoothstep(${glslList(HILL_TERRAIN.foot.rise)}, vHillWorld.y + (hillSpeckle + hillNoise(vHillWorld.xz * 0.31) - 1.0) * ${glslFloat(HILL_TERRAIN.foot.ragged)})) * (1.0 - hillRockShare);
+if (hillFoot > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, meadowGround(uMeadowArt, footAt, footDx, footDy, uMeadowTint), hillFoot);
 #endif`;
 
 export interface HillShader {
@@ -116,8 +126,8 @@ export interface HillShader {
   fragmentShader: string;
 }
 
-export function patchHillShader(shader: HillShader, rock: THREE.Texture): void {
-  shader.uniforms['uHillRock'] = { value: rock };
+export function patchHillShader(shader: HillShader, rock: THREE.Texture, world: World): void {
+  Object.assign(shader.uniforms, openLandUniforms(world), { uHillRock: { value: rock }, uMeadowArt: { value: meadowArt() }, uMeadowTint: { value: new THREE.Color(MEADOW_GROUND.tint) } });
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', '#include <common>\nattribute float brushCover;\nvarying vec3 vHillWorld;\nvarying vec3 vHillNormal;\nvarying float vHillBrush;')
     .replace('#include <begin_vertex>', '#include <begin_vertex>\nvHillBrush = brushCover;\nvHillWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvHillNormal = normalize(mat3(modelMatrix) * objectNormal);');
@@ -127,7 +137,7 @@ export function patchHillShader(shader: HillShader, rock: THREE.Texture): void {
     .replace('#include <lights_fragment_end>', groundShineGlsl(undefined, 'loose'));
 }
 
-export function hillTerrainMaterial(): THREE.MeshStandardMaterial {
+export function hillTerrainMaterial(world: World): THREE.MeshStandardMaterial {
   const rock = tiledTexture(surfaceUrl('hill_rock', 'diff'), true, 1, 1);
   const material = new THREE.MeshStandardMaterial({
     map: tiledTexture(surfaceUrl('hill_grass', 'diff'), true, 1, 1),
@@ -137,6 +147,6 @@ export function hillTerrainMaterial(): THREE.MeshStandardMaterial {
     roughness: HILL_TERRAIN.roughness,
   });
   material.customProgramCacheKey = () => HILL_TERRAIN_KEY;
-  material.onBeforeCompile = (shader) => patchHillShader(shader, rock);
+  material.onBeforeCompile = (shader) => patchHillShader(shader, rock, world);
   return material;
 }

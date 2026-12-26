@@ -12,12 +12,13 @@ import { TOWN_TOWERS, type TowerPart, type TownTowerLayout } from './town-tower-
 const PARAPET = {
   sheetWidth: 1.26, mullion: 0.021, rail: 0.052, base: 0.09, band: 0.016,
   panels: [0.088, 0.16, 0.18], aluminium: [0.42, 0.40, 0.36], roughness: 0.34,
-  roofMark: -1,
+  marks: { roof: -1, poured: -2 },
+  poured: { tone: [0.4, 0.74], blotch: 2.3, grain: 0.35, wet: 0.72, roughness: 0.93 },
 } as const;
 
 export function cladParapets(mesh: THREE.InstancedMesh, parts: readonly TowerPart[], material: THREE.MeshStandardMaterial): void {
   const courses = Float32Array.from(parts, part => part.panelRun
-    ? Math.max(1, Math.round(part.panelRun / PARAPET.sheetWidth)) : part.roof ? PARAPET.roofMark : 0);
+    ? Math.max(1, Math.round(part.panelRun / PARAPET.sheetWidth)) : part.finish ? PARAPET.marks[part.finish] : 0);
   mesh.geometry.setAttribute('aSheets', new THREE.InstancedBufferAttribute(courses, 1));
   material.customProgramCacheKey = () => 'tower-parapets';
   material.onBeforeCompile = shader => {
@@ -29,14 +30,18 @@ export function cladParapets(mesh: THREE.InstancedMesh, parts: readonly TowerPar
         flat varying float vGuard;
         varying vec4 vDeck;
         varying float vDeckTop;
-        flat varying float vDeckSeed;`)
+        flat varying float vDeckSeed;
+        flat varying float vPoured;
+        varying vec3 vPourAt;`)
       .replace('#include <uv_vertex>', `#include <uv_vertex>
         vec3 extent = vec3(length(instanceMatrix[0].xyz), 0.0, length(instanceMatrix[2].xyz));
         float run = abs(normal.x) > 0.5 ? extent.z : extent.x;
         vGuard = step(0.5, aSheets) * step(max(extent.x, extent.z), run) * (1.0 - abs(normal.y));
         vSheet = vec2(uv.x * aSheets, uv.y);
         vDeck = vec4((position.xz + 0.5) * extent.xz, extent.xz);
-        vDeckTop = step(0.5, normal.y) * step(aSheets, ${(PARAPET.roofMark / 2).toFixed(1)});
+        vDeckTop = step(0.5, normal.y) * step(abs(aSheets - ${PARAPET.marks.roof.toFixed(1)}), 0.5);
+        vPoured = step(aSheets, ${(PARAPET.marks.poured + 0.5).toFixed(1)});
+        vPourAt = (position * vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz)));
         vDeckSeed = fract(dot((modelMatrix * instanceMatrix[3]).xz, vec2(0.01731, 0.02917)));`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
@@ -45,6 +50,8 @@ export function cladParapets(mesh: THREE.InstancedMesh, parts: readonly TowerPar
         varying vec4 vDeck;
         varying float vDeckTop;
         flat varying float vDeckSeed;
+        flat varying float vPoured;
+        varying vec3 vPourAt;
         uniform float uWallWet;
         ${PIXEL_STRIPE}
         ${ROOF_DECK_GLSL}`)
@@ -59,10 +66,18 @@ export function cladParapets(mesh: THREE.InstancedMesh, parts: readonly TowerPar
         vec3 sill = vec3(${PARAPET.aluminium.join(', ')});
         vec3 mounted = mix(panel, sill, max(max(seam, bead), max(cap, plinth)));
         diffuseColor.rgb = mix(diffuseColor.rgb, mounted, vGuard);
+        #ifdef USE_COLOR
+        if (vPoured > 0.5) {
+          vec2 pour = vPourAt.xz + vPourAt.yy * vec2(0.7, 1.3) + vDeckSeed * 91.0;
+          float blotch = mix(deckNoise(pour / ${PARAPET.poured.blotch}), deckNoise(pour / ${PARAPET.poured.grain}), 0.3);
+          diffuseColor.rgb = vColor.rgb * mix(${PARAPET.poured.tone.join(', ')}, blotch) * mix(1.0, ${PARAPET.poured.wet}, uWallWet);
+        }
+        #endif
         vec2 deckPixel = fwidth(vDeck.xy);
         if (vDeckTop > 0.5) diffuseColor.rgb = roofDeck(vDeck.xy, vDeck.zw, vDeckSeed, deckPixel) * mix(1.0, ${ROOF_DECK.wetShade}, uWallWet);`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         roughnessFactor = mix(roughnessFactor, ${PARAPET.roughness}, vGuard);
+        roughnessFactor = mix(roughnessFactor, ${PARAPET.poured.roughness}, vPoured);
         if (vDeckTop > 0.5) roughnessFactor = mix(${ROOF_DECK.roughness}, ${ROOF_DECK.wetRoughness}, uWallWet);`);
   };
 }

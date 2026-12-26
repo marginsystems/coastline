@@ -58,7 +58,8 @@ import { buildHillOutcrops } from './hill-outcrops.ts';
 import { buildBeachSigns } from './beach-signs.ts';
 import { buildTrashBarrels } from './trash-barrels.ts';
 import { buildBeachCamps } from './beach-camps.ts';
-import { buildLushGrass, meadowMaterial, moundGeometry, moundSurfaceHeight } from './lush-grass.ts';
+import { buildLushGrass, moundGeometry, moundSurfaceHeight } from './lush-grass.ts';
+import { meadowMaterial } from './meadow-ground.ts';
 import { buildTownTrees, STREET_TREES, type TownTreeAssets } from './town-trees.ts';
 import { buildTownPalms } from './town-palms.ts';
 import { buildCoastalShrubs } from './coastal-shrubs.ts';
@@ -234,7 +235,7 @@ function assembleHills(
 ): HillTrees {
   const look = OPEN_WORLD_LOOK;
   const group = new THREE.Group();
-  const hillMaterial = hillTerrainMaterial();
+  const hillMaterial = hillTerrainMaterial(world);
   pieces.sort(aroundTown);
   const hills = onGround(new THREE.Mesh(mergeGeometries(pieces), hillMaterial), 'terrain');
   if (pieces.length) terrainSpan(hills, pieces.map(piece => piece.index?.count ?? 0));
