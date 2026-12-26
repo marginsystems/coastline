@@ -4,7 +4,10 @@ import { shoreAt, type World } from '../../../sim/world/world.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { thinLines } from '../coast/thin-line.ts';
 import { seededRandom } from '../random.ts';
-import { boatModel, gullBody, gullWing, propPlane } from './coastal-models.ts';
+import { cabinCruiser, sailingSloop, BOAT } from './boats.ts';
+import { buildWakes } from './boat-wake.ts';
+import { swellAt } from '../ocean.ts';
+import { gullBody, gullWing, propPlane } from './coastal-models.ts';
 
 const LIFE = {
   gullsPerFlock: [3, 4, 5, 3],
@@ -19,8 +22,7 @@ const LIFE = {
   fleet: [[-370, 151, 0, 3.5], [38, 229, 1, 2.1], [155, 117, 0, 3.9], [305, 280, 1, 2.3], [485, 160, 1, 2.7], [905, 148, 0, 3.8]],
   boatDrift: [25, 55],
   boatReach: [410, 680],
-  boatLift: 0.13,
-  wakeTint: 0x9eb8b9,
+  boatLift: 0.05,
   aircraft: { height: 129, seaZ: 675, metresPerSecond: 37, startsAt: -220, length: 2610, repeat: 139, reach: 740, bannerLength: 22, bannerHeight: 4.2, trail: 27 },
 } as const;
 
@@ -72,7 +74,8 @@ export function buildCoastalLife(world: World, sea: number) {
   group.name = 'Malibu coastal activity';
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.79, side: THREE.DoubleSide });
   const colouredMaterial = material.clone();
-  const planeMaterial = material.clone();
+  const planeMaterial = material.clone(), boatMaterial = material.clone();
+  boatMaterial.roughness = BOAT.roughness;
   const make = (name: string, geometry: THREE.BufferGeometry, count: number, finish: THREE.Material = material, coloured = false): THREE.InstancedMesh => {
     const mesh = coastalBatch(name, geometry, count, finish, coloured);
     group.add(mesh);
@@ -87,22 +90,9 @@ export function buildCoastalLife(world: World, sea: number) {
     })));
   const bodies = make('Western gulls', gullBody(), gulls.length, colouredMaterial, true);
   const right = make('Gull right wings', gullWing(1), gulls.length), left = make('Gull left wings', gullWing(-1), gulls.length);
-  const boats = [make('Offshore cabin boats', boatModel(false), LIFE.fleet.length, colouredMaterial, true), make('Offshore sailing boats', boatModel(true), LIFE.fleet.length, colouredMaterial, true)];
-  const wakeMaterial = new THREE.MeshBasicMaterial({ color: LIFE.wakeTint, transparent: true, opacity: 0.36, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
-  wakeMaterial.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vWake;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWake = uv;');
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vWake;')
-      .replace('#include <color_fragment>', `#include <color_fragment>
-float split = abs(vWake.x - 0.5);
-float width = vWake.y * 0.34 + 0.035;
-float line = 1.0 - smoothstep(0.014, 0.069, abs(split - width));
-float broken = 0.66 + 0.34 * sin(vWake.y * 43.0 + sin(vWake.x * 86.0));
-diffuseColor.a *= line * broken * smoothstep(0.0, 0.09, vWake.y) * (1.0 - smoothstep(0.53, 1.0, vWake.y));`);
-  };
-  const wakes = make('Cabin boat wakes', new THREE.PlaneGeometry(14, 32).rotateX(-Math.PI / 2), LIFE.fleet.length, wakeMaterial);
+  const boats = [make('Offshore cabin boats', cabinCruiser(), LIFE.fleet.length, boatMaterial, true), make('Offshore sailing boats', sailingSloop(), LIFE.fleet.length, boatMaterial, true)];
+  const wakes = buildWakes(LIFE.fleet.length);
+  group.add(wakes.mesh);
   const plane = new THREE.Group();
   const planeModel = new THREE.Mesh(propPlane(), planeMaterial);
   const banner = bannerMesh();
@@ -121,7 +111,7 @@ diffuseColor.a *= line * broken * smoothstep(0.0, 0.09, vWake.y) * (1.0 - smooth
     x, water, style, speed, phase: random() * Math.PI * 2, span: lerp(...LIFE.boatDrift, random()), tint: index % 2 === 0 ? 0xffffff : 0xeee0d0,
   }));
   const scratch = new THREE.Object3D(), wing = new THREE.Matrix4(), body = new THREE.Matrix4(), tint = new THREE.Color();
-  const batches = [bodies, left, right, ...boats, wakes];
+  const batches = [bodies, left, right, ...boats, wakes.mesh];
   let callX = 0, callZ = 0, nextCall = 0, distance = Number.POSITIVE_INFINITY;
   const uploadColor = (mesh: THREE.InstancedMesh): void => {
     if (!mesh.visible || !mesh.instanceColor) return;
@@ -172,10 +162,10 @@ diffuseColor.a *= line * broken * smoothstep(0.0, 0.09, vWake.y) * (1.0 - smooth
       for (const entry of fleet) {
         const phase = seconds * entry.speed / entry.span + entry.phase;
         const x = entry.x + Math.sin(phase) * entry.span;
-        const z = shoreAt(world.map, entry.x) + entry.water + Math.cos(phase) * 15;
+        const offshore = entry.water + Math.cos(phase) * 15, z = shoreAt(world.map, entry.x) + offshore;
         if ((x - px) ** 2 + (z - pz) ** 2 > LIFE.boatReach[tier] ** 2) continue;
         const yaw = Math.atan2(Math.cos(phase) * entry.span, -Math.sin(phase) * 15);
-        scratch.position.set(x, sea + 0.08 + Math.sin(seconds * 1.18 + entry.phase) * LIFE.boatLift, z);
+        scratch.position.set(x, sea + swellAt(x, z, offshore) + Math.sin(seconds * 1.18 + entry.phase) * LIFE.boatLift, z);
         scratch.rotation.set(Math.cos(seconds * 0.93 + entry.phase) * 0.032, yaw, Math.sin(seconds * 1.08 + entry.phase) * 0.057 + entry.style * 0.11, 'YXZ');
         scratch.scale.setScalar(1);
         scratch.updateMatrix();
@@ -185,10 +175,10 @@ diffuseColor.a *= line * broken * smoothstep(0.0, 0.09, vWake.y) * (1.0 - smooth
           model.setColorAt(model.count++, tint.setHex(entry.tint));
         }
         if (entry.style === 0) {
-          scratch.position.set(x - Math.sin(yaw) * 19, sea + 0.075, z - Math.cos(yaw) * 19);
+          scratch.position.set(x, sea, z);
           scratch.rotation.set(0, yaw, 0);
           scratch.updateMatrix();
-          wakes.setMatrixAt(wakes.count++, scratch.matrix);
+          wakes.place(scratch.matrix, z - offshore);
         }
       }
       const a = LIFE.aircraft, loop = Math.floor(seconds / a.repeat), t = seconds % a.repeat;
@@ -224,7 +214,8 @@ diffuseColor.a *= line * broken * smoothstep(0.0, 0.09, vWake.y) * (1.0 - smooth
       material.dispose();
       colouredMaterial.dispose();
       planeMaterial.dispose();
-      wakeMaterial.dispose();
+      boatMaterial.dispose();
+      wakes.dispose();
       if (banner.material instanceof THREE.MeshStandardMaterial) {
         banner.material.map?.dispose();
         banner.material.dispose();

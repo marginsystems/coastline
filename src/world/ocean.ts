@@ -61,7 +61,7 @@ export const OCEAN = {
 const MATTE_LIGHT = 'reflectedLight.directDiffuse += irradiance *';
 const EVEN_WATER_LIGHT = THREE.ShaderChunk.lights_physical_pars_fragment.replace(MATTE_LIGHT, 'reflectedLight.directDiffuse += saturate(dot(seaLevelUp, directLight.direction)) * directLight.color *');
 
-const oceanClock = () => performance.now() / 1000;
+export const oceanClock = () => performance.now() / 1000;
 
 export function swellAt(x: number, z: number, offshore: number, seconds = oceanClock()): number {
   const coast = THREE.MathUtils.smoothstep(offshore, 0.1, 7) * (1 - THREE.MathUtils.smoothstep(offshore, 53, OCEAN.cutoff));
@@ -120,16 +120,19 @@ export function swellMesh(size: number, centreZ: number, coast: Waterline): THRE
   return geometry;
 }
 
+export const SEA_LIFT_GLSL = `float seaCoast(float offshore) { return smoothstep(0.1, 7.0, offshore) * (1.0 - smoothstep(53.0, ${OCEAN.cutoff.toFixed(1)}, offshore)); }
+float seaPhase(vec2 at, float offshore, float seconds) { return offshore * 0.46 + seconds * 1.52 + 1.5 * sin(at.x * 0.082 + seconds * 0.19); }
+float seaLift(vec2 at, float offshore, float seconds) {
+  float swell = sin(seaPhase(at, offshore, seconds)), wind = sin(dot(at, vec2(-0.128, 0.334)) + seconds * 1.84);
+  return max(seaCoast(offshore) * (${OCEAN.waveHeight} * (swell + 0.22 * (swell * swell - 0.5)) + ${OCEAN.windHeight} * wind), -0.012 * max(offshore, 0.0));
+}`;
+
 const PACIFIC_VERTEX = `#include <begin_vertex>
 vec3 oceanPoint = (modelMatrix * vec4(transformed, 1.0)).xyz;
 vOcean = oceanPoint.xz;
 vOffshore = aShoreDistance;
-float coast = smoothstep(0.1, 7.0, vOffshore) * (1.0 - smoothstep(53.0, ${OCEAN.cutoff.toFixed(1)}, vOffshore));
-float phase = vOffshore * 0.46 + uOceanTime * 1.52 + 1.5 * sin(vOcean.x * 0.082 + uOceanTime * 0.19);
-float swell = sin(phase);
-float wind = sin(dot(vOcean, vec2(-0.128, 0.334)) + uOceanTime * 1.84);
-transformed.y += coast * (${OCEAN.waveHeight} * (swell + 0.22 * (swell * swell - 0.5)) + ${OCEAN.windHeight} * wind);
-transformed.y = max(transformed.y, -0.012 * max(vOffshore, 0.0));
+float coast = seaCoast(vOffshore), phase = seaPhase(vOcean, vOffshore, uOceanTime);
+transformed.y += seaLift(vOcean, vOffshore, uOceanTime);
 float swash = 0.48 + 0.31 * sin(phase) + 0.21 * cos(vOcean.x * 0.41 - uOceanTime);
 transformed.y += ${OCEAN.washRise} * swash * (1.0 - smoothstep(0.0, 4.5, abs(vOffshore)));
 transformed.z -= 0.24 * coast * cos(phase);
@@ -178,7 +181,8 @@ attribute float aShoreDistance;
 varying vec2 vOcean;
 varying vec3 vOceanWorld;
 varying float vOffshore;
-uniform float uOceanTime;`)
+uniform float uOceanTime;
+${SEA_LIFT_GLSL}`)
       .replace('#include <begin_vertex>', PACIFIC_VERTEX);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
