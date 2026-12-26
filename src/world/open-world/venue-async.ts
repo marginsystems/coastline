@@ -147,7 +147,7 @@ export async function buildOpenWorldVenueAsync(
   const coastLife = buildCoastalLife(world, OPEN_WORLD_LOOK.seaLevel);
   await maybeYield();
   const activity = buildTownActivity(world, crossings, prepare, 0, { ambientSedans: false });
-  await lighting;
+  await Promise.all([lighting, sky.prepared]);
   await beachProps.prepared;
   if (neonLighting) await neonLighting;
   await maybeYield();

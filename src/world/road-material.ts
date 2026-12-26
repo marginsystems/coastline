@@ -15,8 +15,9 @@ export const ROAD = {
   paintFootprint: [0.025, 0.14],
   paintSpecularIntensity: 0.28,
   rippleFootprint: [0.16, 0.85],
-  puddleMip: [0.52, 1.35],
-  asphaltMip: 2.9,
+  puddleMip: [0, 2.25],
+  asphaltMip: 4.3,
+  reflectionDistortion: [0.032, 0.00055],
   puddleRoughness: [0.055, 0.19],
   puddleGlintKnee: 0.48,
   puddleGlintRolloff: 2.1,
@@ -118,6 +119,21 @@ uniform float uRoadEdge;
 varying vec4 vReflectionCoord;
 varying vec3 vRoadWorld;
 ${ROAD_NOISE}
+vec3 sampleRoadReflection(vec2 uv, float surfaceMip) {
+  vec2 size = vec2(textureSize(tReflection, 0));
+  vec2 dx = dFdx(uv) * size, dy = dFdy(uv) * size;
+  vec2 variance = dx * dx + dy * dy;
+  vec2 tilt = vec2(variance.x - variance.y, 2.0 * (dx.x * dx.y + dy.x * dy.y));
+  float spread = length(tilt);
+  vec2 axis = vec2(1.0, 0.0);
+  if (spread > 0.0001) {
+    axis = normalize(vec2(spread + abs(tilt.x), tilt.y));
+    if (tilt.x < 0.0) axis = axis.yx;
+  }
+  vec2 principal = 0.5 * (variance.x + variance.y + vec2(spread, -spread));
+  vec2 radii = sqrt(max(principal, vec2(exp2(2.0 * surfaceMip))));
+  return textureGrad(tReflection, uv, axis * radii.x / size, vec2(-axis.y, axis.x) * radii.y / size).rgb;
+}
 vec2 puddleRipples(vec2 pos, float time, float detail) {
   if (detail <= 0.01) return vec2(0.0);
   vec2 offset = vec2(0.0);
@@ -265,16 +281,12 @@ const PAINT_COVERAGE = `float paintAxis(float across, float footprint, float ena
 const roadReflection = (retained: boolean): string => `if (uMirror > 0.0) {
   vec3 roadView = normalize(cameraPosition - vRoadWorld);
   float roadFresnel = 0.032 + 0.968 * pow(max(1.0 - roadView.y, 0.0), 4.8);
-  float rippleMask = (1.0 - smoothstep(0.03, 0.16, roadFootprint)) * puddle * uRainRate;
-  vec2 dropWave = puddleRipples(vRoadWorld.xz, uRoadTime, rippleMask);
-  vec2 roadRipple = (texture2D(normalMap, vNormalMapUv).xy * 2.0 - 1.0) * mix(0.032, 0.0022, puddle) * (1.0 - distanceFilter) + dropWave * 0.006;
+  vec2 roadRipple = roadMipNormal.xy * mix(${ROAD.reflectionDistortion.join(', ')}, puddle) * (1.0 - distanceFilter) + dropWave * 0.006;
   vec2 roadUv = vReflectionCoord.xy / max(vReflectionCoord.w, 0.0001) + roadRipple;
   vec2 roadBorder = smoothstep(vec2(0.0), vec2(0.016), min(roadUv, 1.0 - roadUv));
-  vec2 roadTexels = fwidth(roadUv) * vec2(textureSize(tReflection, 0));
-  float footprintMip = log2(max(1.0, length(roadTexels)));
-  float puddleMip = mix(${ROAD.puddleMip.join(', ')}, distanceFilter);
+  float puddleMip = mix(${ROAD.puddleMip.map(glsl).join(', ')}, distanceFilter);
   float surfaceMip = mix(${ROAD.asphaltMip}, puddleMip, puddle);
-  vec3 roadSample = textureLod(tReflection, roadUv, max(surfaceMip, footprintMip)).rgb;
+  vec3 roadSample = sampleRoadReflection(roadUv, surfaceMip);
   vec3 roadMirror = ${finiteRgb('roadSample')};
   if (vReflectionCoord.w > 0.0) {
     float film = ${retained ? 'max(max(damp, puddle), wheelTrace * 0.14)' : 'max(damp, wheelPath * 0.12)'};
@@ -346,7 +358,8 @@ if (grainClose > 0.01) {
 }
 ${SPECULAR_ANTIALIAS}
 float dropNormMask = (1.0 - smoothstep(0.03, 0.16, roadFootprint)) * puddle * uRainRate;
-vec2 dropTilt = puddleRipples(vRoadWorld.xz, uRoadTime, dropNormMask) * 0.24;
+vec2 dropWave = puddleRipples(vRoadWorld.xz, uRoadTime, dropNormMask);
+vec2 dropTilt = dropWave * 0.24;
 normal = normalize(mix(normal, nonPerturbedNormal, max(puddle * 0.94, distanceFilter)) + (viewMatrix * vec4(dropTilt.x, 0.0, dropTilt.y, 0.0)).xyz);`)
       .replace('#include <opaque_fragment>', `${roadReflection(wornMalibu)}\n#include <opaque_fragment>`);
     if (wornMalibu) shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_end>', MALIBU_SPECULAR);

@@ -1,0 +1,11 @@
+{
+  "asset": "kloofendal_48d_partly_cloudy_puresky",
+  "provider": "Poly Haven",
+  "license": "CC0",
+  "source": "https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky",
+  "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/4k/kloofendal_48d_partly_cloudy_puresky_4k.hdr",
+  "file": "malibu_sky_4k.hdr",
+  "width": 4096,
+  "height": 2048,
+  "sha256": "3061c00a16ecae748e84fd6c44c04804f539c118bb66325db858bad87b11bf88"
+}

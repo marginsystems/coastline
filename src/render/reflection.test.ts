@@ -1,7 +1,30 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
+import { FULL_QUALITY } from './quality.ts';
 import { PlanarReflection } from './reflection.ts';
+import { MultisampledScenePass } from './stage.ts';
+
+test('puddles retain the full camera resolution, HDR and sample count across resizes', () => {
+  const view = new MultisampledScenePass(new THREE.Scene(), new THREE.PerspectiveCamera(), FULL_QUALITY.msaaSamples);
+  const mirror = new PlanarReflection(FULL_QUALITY.msaaSamples);
+  const { target } = mirror;
+  for (const [width, height, samples] of [[1920, 1080, 4], [1741, 1190, 2], [805, 545, 0], [1, 1, 4]] as const) {
+    view.setSize(width, height);
+    view.setSamples(samples);
+    mirror.setSize(width * FULL_QUALITY.reflectionScale, height * FULL_QUALITY.reflectionScale);
+    mirror.setSamples(samples);
+    assert.equal(target.width, view.target.width);
+    assert.equal(target.height, view.target.height);
+    assert.equal(target.samples, view.target.samples);
+    assert.equal(target.texture.type, THREE.HalfFloatType);
+    assert.equal(target.texture.generateMipmaps, true);
+    assert.equal(target.texture.minFilter, THREE.LinearMipmapLinearFilter);
+    assert.equal(target.texture.anisotropy, 16);
+  }
+  target.dispose();
+  view.dispose();
+});
 
 test('wet-road reflections reuse at most one frame and refresh when the view changes', () => {
   const reflection = new PlanarReflection();

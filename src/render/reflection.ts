@@ -7,6 +7,7 @@ export const REFLECTION_MSAA_SAMPLES = 4;
 export const COLOR_ONLY_RESOLVE: Pick<THREE.RenderTargetOptions, 'resolveDepthBuffer' | 'resolveStencilBuffer'> = { resolveDepthBuffer: false, resolveStencilBuffer: false };
 
 const WATER_VISIBILITY = { onset: 0.012, full: 0.12 } as const;
+const MIRROR_FILTER = { anisotropy: 16, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter } as const;
 
 const WET_REUSE = {
   minDynamicLevel: 2,
@@ -45,7 +46,7 @@ export class PlanarReflection {
   private canReuse = false;
 
   constructor(samples = REFLECTION_MSAA_SAMPLES) {
-    this.target = new THREE.WebGLRenderTarget(2, 2, { ...COLOR_ONLY_RESOLVE, type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, samples });
+    this.target = new THREE.WebGLRenderTarget(2, 2, { ...COLOR_ONLY_RESOLVE, ...MIRROR_FILTER, type: THREE.HalfFloatType, samples });
     this.mirrored.layers.set(REFLECTED_LAYER);
     this.mirrored.userData[BELOW_GROUND] = true;
   }
@@ -58,7 +59,7 @@ export class PlanarReflection {
   }
 
   setSize(width: number, height: number): void {
-    this.target.setSize(Math.max(2, Math.floor(width)), Math.max(2, Math.floor(height)));
+    this.target.setSize(Math.max(1, Math.floor(width)), Math.max(1, Math.floor(height)));
     this.invalidate();
   }
 

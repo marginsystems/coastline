@@ -23,7 +23,7 @@ export interface QualityTier {
 
 export const NATIVE_PIXEL_BUDGET = 9_600_000;
 
-export const FULL_QUALITY: QualityTier = { name: 'Full', pixelBudget: NATIVE_PIXEL_BUDGET, maxPixelRatio: 2, msaaSamples: 4, morphologicalAA: true, tarSeal: true, ambientOcclusion: true, bloom: true, reflectionScale: 0.38, shadowMapSize: 2048, vehicleReflectionInterval: 0.46, treeDetailMetres: 112, hillOakMetres: 1600, townDetailMetres: 190, grassDensity: 1, speedLines: 1, coastalAirSteps: 8, exhaustHeat: 1, shutter: true, trafficExhaustMetres: 34 };
+export const FULL_QUALITY: QualityTier = { name: 'Full', pixelBudget: NATIVE_PIXEL_BUDGET, maxPixelRatio: 2, msaaSamples: 4, morphologicalAA: true, tarSeal: true, ambientOcclusion: true, bloom: true, reflectionScale: 1, shadowMapSize: 2048, vehicleReflectionInterval: 0.46, treeDetailMetres: 112, hillOakMetres: 1600, townDetailMetres: 190, grassDensity: 1, speedLines: 1, coastalAirSteps: 8, exhaustHeat: 1, shutter: true, trafficExhaustMetres: 34 };
 
 export const MIN_PIXEL_RATIO = 0.6;
 export const PIXEL_RATIO_QUANTUM = 1 / 16;
