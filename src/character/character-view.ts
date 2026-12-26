@@ -5,6 +5,7 @@ import { actionBank } from './action-bank.ts';
 import { createPhonePose } from './phone-pose.ts';
 import { createSurfaceContact } from './surface-contact.ts';
 import { dressPlayer } from './appearance.ts';
+import { createRoomFill, type RoomFill } from './room-fill.ts';
 import { createCharacterSurface, type CharacterSurface } from './character-surface.ts';
 import { selectDeathClip, selectLandingSpec, selectVaultClip, type LandingSpec } from './combat-pose.ts';
 import { createLivingPose } from './living-pose.ts';
@@ -103,6 +104,7 @@ export class CharacterRig {
   private readonly layers: ReturnType<typeof createActionLayers>;
   private readonly actions: ReturnType<typeof actionBank>;
   private readonly surface: CharacterSurface;
+  private readonly roomFill: RoomFill;
   private readonly life: ReturnType<typeof createLivingPose>;
   private handset?: ReturnType<typeof createPhonePose>;
   private readonly surfaceContact: ReturnType<typeof createSurfaceContact>;
@@ -163,6 +165,7 @@ export class CharacterRig {
     this.model = assets.instance(this.owned, seed === 1);
     dressPlayer(this.model, seed, tintHex);
     this.surface = createCharacterSurface(this.model);
+    this.roomFill = createRoomFill(this.model);
     receiveBuildingSun(this.model);
     poseOncePerTick(this.model);
     this.root.add(this.model);
@@ -268,6 +271,7 @@ export class CharacterRig {
     } else if (player.landSpeed > 0) player.landSpeed = 0;
     this.landTimer = Math.max(0, this.landTimer - dt);
     this.surface.update(mode.kind === 'driving' ? 0 : (ctx.wetness ?? 0), dt, snap);
+    this.roomFill.update(player.x, player.y, player.z, dt, snap);
 
     const useCarLocal = canUseCarLocalBoarding(mode, ctx.vehicle, Boolean(ctx.passenger), (n) => this.actions.has(n));
     let targetScale = 1;

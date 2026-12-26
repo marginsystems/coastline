@@ -73,3 +73,12 @@ test('screens, neon and machine lights glow without lighting the whole room', ()
     assert.ok(lamps.every((lamp) => lamp.y > room.floorY + room.height * 0.6), type);
   }
 });
+
+test('a room is lit near its lamps and only on their own floor', () => {
+  const rig = buildInteriorLightRig([{ x: 10, y: 2.82, z: 20, floorY: 0.12, color: 0xffe4b8, intensity: 1 }]);
+  assert.equal(rig.roomLight(12, 0.12, 21), 1);
+  const edge = rig.roomLight(19, 0.12, 20);
+  assert.ok(edge > 0 && edge < 1);
+  assert.equal(rig.roomLight(22, 0.12, 20), 0);
+  assert.equal(rig.roomLight(10, 3.1, 20), 0);
+});

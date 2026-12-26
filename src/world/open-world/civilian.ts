@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { loadModel, PEOPLE_MODEL } from '../model-loader.ts';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { createEyelids } from '../../character/eyelids.ts';
+import { createRoomFill } from '../../character/room-fill.ts';
 import { makeCharacterReadable } from '../../character/surface.ts';
 import { loadCharacterAssets, type CharacterAssets, type LoadedGltf } from '../../character/character-assets.ts';
 import { CABIN, createCabinPose } from '../../character/cabin-pose.ts';
@@ -190,6 +191,7 @@ function createCivilian(cast: Cast, frame: Frame) {
     parts.push(mesh);
   });
   const eyelids = createEyelids(model);
+  const roomFill = createRoomFill(model);
   receiveBuildingSun(root);
   poseOncePerTick(root);
   const joint = (name: string) => {
@@ -285,6 +287,7 @@ function createCivilian(cast: Cast, frame: Frame) {
         grip.forget();
         for (const part of parts) part.castShadow = !driving && !RECESSED_FACIAL_MESH.test(part.name);
       }
+      roomFill.update(ped.x, ped.y, ped.z, dt, changed);
       lastSeed = packed;
       lastStyle = style;
       lastLook = look;

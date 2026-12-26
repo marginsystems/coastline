@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { smoothstep } from '../../../sim/math.ts';
 
 export interface InteriorLampAnchor {
   readonly x: number;
@@ -15,6 +16,7 @@ export interface InteriorLightRig {
   readonly anchorCount: number;
   setNight(night: number): void;
   update(x: number, y: number, z: number, sheltered: boolean): void;
+  roomLight(x: number, y: number, z: number): number;
   dispose(): void;
 }
 
@@ -33,6 +35,9 @@ const RIG = {
   intensityLerp: 0.22,
   snapDistSq: 36,
   minLampThickness: 0.1,
+  minHeadroom: 0.4,
+  floorPenalty: 8,
+  roomFade: [7, 11.5],
 } as const;
 
 export function lightsRoom(width: number, depth: number): boolean {
@@ -71,6 +76,20 @@ export function buildInteriorLightRig(anchors: readonly InteriorLampAnchor[]): I
   const maxDistSq = RIG.maxDist * RIG.maxDist;
   let nightMix = 0;
 
+  function lampsNear(x: number, y: number, z: number, visit: (anchor: InteriorLampAnchor, d2: number, floorDy: number) => void): void {
+    const cx = Math.floor(x / RIG.cellSize), cz = Math.floor(z / RIG.cellSize);
+    for (let dz = -1; dz <= 1; dz++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        for (const anchor of cells.get(cellKey(cx + dx, cz + dz)) ?? []) {
+          const floorDy = y - (anchor.floorY ?? Math.max(0, anchor.y - RIG.defaultCeilingOffset));
+          if (Math.abs(floorDy) > RIG.maxFloorDeltaY || anchor.y < y + RIG.minHeadroom) continue;
+          const d2 = (anchor.x - x) ** 2 + (anchor.z - z) ** 2;
+          if (d2 <= maxDistSq) visit(anchor, d2, floorDy);
+        }
+      }
+    }
+  }
+
   return {
     group,
     lights,
@@ -79,42 +98,20 @@ export function buildInteriorLightRig(anchors: readonly InteriorLampAnchor[]): I
       nightMix = Math.max(0, Math.min(1, Number.isFinite(night) ? night : 0));
     },
     update(x, y, z, sheltered) {
-      const cx = Math.floor(x / RIG.cellSize);
-      const cz = Math.floor(z / RIG.cellSize);
-
-      let first: InteriorLampAnchor | null = null;
-      let firstScore = Infinity;
-      let second: InteriorLampAnchor | null = null;
-      let secondScore = Infinity;
-
-      for (let dz = -1; dz <= 1; dz++) {
-        for (let dx = -1; dx <= 1; dx++) {
-          const bucket = cells.get(cellKey(cx + dx, cz + dz));
-          if (!bucket) continue;
-          for (const anchor of bucket) {
-            const lampFloorY = anchor.floorY ?? Math.max(0, anchor.y - RIG.defaultCeilingOffset);
-            const floorDy = y - lampFloorY;
-            if (Math.abs(floorDy) > RIG.maxFloorDeltaY) continue;
-            if (anchor.y < y + 0.4) continue;
-            const ox = anchor.x - x;
-            const oz = anchor.z - z;
-            const d2 = ox * ox + oz * oz;
-            if (d2 > maxDistSq) continue;
-            const score = d2 + floorDy * floorDy * 8;
-            if (score < firstScore) {
-              second = first;
-              secondScore = firstScore;
-              first = anchor;
-              firstScore = score;
-            } else if (score < secondScore) {
-              second = anchor;
-              secondScore = score;
-            }
-          }
+      const picks: [InteriorLampAnchor | null, InteriorLampAnchor | null] = [null, null], scores: [number, number] = [Infinity, Infinity];
+      lampsNear(x, y, z, (anchor, d2, floorDy) => {
+        const score = d2 + floorDy * floorDy * RIG.floorPenalty;
+        if (score < scores[0]) {
+          picks[1] = picks[0];
+          scores[1] = scores[0];
+          picks[0] = anchor;
+          scores[0] = score;
+        } else if (score < scores[1]) {
+          picks[1] = anchor;
+          scores[1] = score;
         }
-      }
+      });
 
-      const picks: readonly (InteriorLampAnchor | null)[] = [first, second];
       for (let i = 0; i < lights.length; i++) {
         const light = lights[i];
         if (!light) continue;
@@ -154,6 +151,11 @@ export function buildInteriorLightRig(anchors: readonly InteriorLampAnchor[]): I
           light.intensity = 0;
         }
       }
+    },
+    roomLight(x, y, z) {
+      let nearest = Infinity;
+      lampsNear(x, y, z, (_, d2) => { nearest = Math.min(nearest, d2); });
+      return 1 - smoothstep(...RIG.roomFade, Math.sqrt(nearest));
     },
     dispose() {
       for (const light of lights) light.dispose();

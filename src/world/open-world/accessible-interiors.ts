@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { isUnderRoof } from '../../../sim/world/roof-cover.ts';
 import type { GlassImpact } from '../../../sim/world/storefront.ts';
 import type { World } from '../../../sim/world/world.ts';
+import { setRoomLight } from '../../character/room-fill.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { freezeStaticTransforms } from '../../three-kit/freeze-static.ts';
 import { buildDoorViews } from './door-views.ts';
@@ -11,6 +12,7 @@ import { buildHospitalInteriorViews } from './hospital-interior-views.ts';
 import { buildInteriorLightRig } from './interior-lights.ts';
 import { setInteriorNight } from './interior-materials.ts';
 import { buildInteriorPropViews } from './interior-prop-views.ts';
+import { litRoomIn } from './lit-room.ts';
 import { buildOfficeFloorViews } from './office-floor-views.ts';
 import { buildResidenceInteriorViews } from './residence-interior-views.ts';
 import { buildShopInteriorViews } from './shop-interior-views.ts';
@@ -53,6 +55,9 @@ export function buildAccessibleInteriors(world: World): AccessibleInteriorsView 
   }));
   let nextBurst = 0;
   let clockSeconds = 0;
+  let nightShare = 0;
+  const litRoom = litRoomIn(world, lights.roomLight);
+  setRoomLight((x, y, z) => nightShare > 0 ? nightShare * litRoom(x, y, z) : 0);
   const geometryGroups = [doors.group, homes.group, standalones.group, shops.group, offices.group, residences.group, hospitals.group, props.group];
   for (const part of geometryGroups) {
     part.traverse((obj) => {
@@ -66,6 +71,7 @@ export function buildAccessibleInteriors(world: World): AccessibleInteriorsView 
   return {
     group,
     setNight(night) {
+      nightShare = night;
       setInteriorNight(night);
       lights.setNight(night);
     },
@@ -106,6 +112,7 @@ export function buildAccessibleInteriors(world: World): AccessibleInteriorsView 
       return isUnderRoof(world, x, y, z) ? 1 : 0;
     },
     dispose() {
+      setRoomLight(null);
       doors.dispose();
       homes.dispose();
       standalones.dispose();
