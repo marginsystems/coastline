@@ -10,6 +10,7 @@ export const PANORAMA = {
   minimumSlope: 0.18,
   maximumSlope: 4.0,
   horizonScale: 1.45,
+  sunkBelow: [0.02, 0.24],
   anisotropy: 16,
 } as const;
 
@@ -18,7 +19,8 @@ const sourceSlope = Math.tan(THREE.MathUtils.degToRad(PANORAMA.sunElevation));
 export function skyProjection(sun: THREE.Vector3, projection: THREE.Vector3): THREE.Vector3 {
   const reach = Math.hypot(sun.x, sun.z);
   const slope = THREE.MathUtils.clamp(sun.y / Math.max(reach, 0.0001), PANORAMA.minimumSlope, PANORAMA.maximumSlope);
-  return projection.set(reach > 0 ? sun.x / reach : 1, reach > 0 ? sun.z / reach : 0, sourceSlope / slope);
+  const sunk = THREE.MathUtils.smoothstep(-sun.y, ...PANORAMA.sunkBelow);
+  return projection.set(reach > 0 ? sun.x / reach : 1, reach > 0 ? sun.z / reach : 0, THREE.MathUtils.lerp(sourceSlope / slope, PANORAMA.horizonScale, sunk));
 }
 
 export function createSkyRotation(captured: THREE.Vector3): (sun: THREE.Vector3, rotation: THREE.Euler) => void {

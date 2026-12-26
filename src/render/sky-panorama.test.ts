@@ -53,3 +53,10 @@ test('a cached dome highlight tracks both sunrise and sunset without flipping th
     assert.ok(new THREE.Vector3(0, 1, 0).applyEuler(orientation).y > 0);
   }
 });
+
+test('clouds stop bending toward the sun once it has set, without a jump', () => {
+  const projection = new THREE.Vector3(), bendAt = (minute: number): number => skyProjection(new THREE.Vector3(...solarStateAt(minute).sun).normalize(), projection).z;
+  for (const minute of [0, 120, 1260, 1380]) assert.equal(bendAt(minute), PANORAMA.horizonScale);
+  assert.ok(bendAt(840) < PANORAMA.horizonScale && bendAt(1050) > PANORAMA.horizonScale * 1.5);
+  for (let minute = 0; minute < 1440; minute++) assert.ok(Math.abs(bendAt(minute + 1) - bendAt(minute)) < 0.4, `the sky jumps at minute ${minute}`);
+});
