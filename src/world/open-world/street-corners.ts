@@ -14,6 +14,9 @@ export const STREET_CORNER = {
   searchMetres: 34,
   lineInset: 0.35,
   lap: 0.003,
+  highwayLeg: TOWN.sidewalkWidth + 1.6,
+  tip: 0.03,
+  widest: 15,
 } as const;
 
 export interface CornerArm {
@@ -64,13 +67,33 @@ export function planStreetCorners(world: World, crossings: readonly Crossing[]):
   return corners;
 }
 
+export function planHighwayCorners(world: World, crossings: readonly Crossing[]): StreetCorner[] {
+  const corners: StreetCorner[] = [], ways = [-1, 1] as const;
+  for (const [one, two] of streetMeetings(world.roads)) {
+    const street = one.road.kind === 'street' ? one : two, highway = street === one ? two : one;
+    if (street.road.kind !== 'street' || (highway.road.kind !== 'highway' && highway.road.kind !== 'canyon')) continue;
+    for (const streetWay of ways) for (const highwayWay of ways) {
+      const streetAlong = armHeading(street, streetWay), highwayAlong = armHeading(highway, highwayWay);
+      if (!streetAlong || !highwayAlong || crossAngle(streetAlong, highwayAlong) < STREET_MEETING.parallel) continue;
+      const a = arm(world, crossings, street, streetWay, streetAlong, highwayAlong), { road, at } = highway;
+      const { nx, nz } = roadPointAt(road, at), side = streetAlong[0] * nx + streetAlong[1] * nz > 0 ? 1 : -1;
+      const reach = at + highwayWay * (street.road.halfWidth + STREET_CORNER.highwayLeg) / crossAngle(streetAlong, highwayAlong);
+      if (!a || (!road.closed && (reach < 0 || reach > road.length))) continue;
+      const corner: StreetCorner = { a, b: { road, side, from: at, station: road.closed ? (reach + road.length) % road.length : reach, along: highwayAlong } };
+      const from = edgeSpot(corner.a, 0), to = edgeSpot(corner.b, 0);
+      if (Math.hypot(from[0] - to[0], from[1] - to[1]) < STREET_CORNER.widest) corners.push(corner);
+    }
+  }
+  return corners;
+}
+
 function edgeSpot({ road, side, station }: CornerArm, out: number): Spot {
   const { x, z, nx, nz } = roadPointAt(road, station), lateral = side * (road.halfWidth + out);
   return [x + nx * lateral, z + nz * lateral];
 }
 
-export function cornerPoint({ a, b }: StreetCorner, out: number): Spot {
-  const from = edgeSpot(a, out), to = edgeSpot(b, out);
+export function cornerPoint({ a, b }: StreetCorner, out: number, end: number = out): Spot {
+  const from = edgeSpot(a, out), to = edgeSpot(b, end);
   const u = roadPointAt(a.road, a.station), v = roadPointAt(b.road, b.station);
   const cross = u.tx * v.tz - u.tz * v.tx;
   const t = ((to[0] - from[0]) * v.tz - (to[1] - from[1]) * v.tx) / cross;
@@ -79,8 +102,8 @@ export function cornerPoint({ a, b }: StreetCorner, out: number): Spot {
   return inward(a, from) && inward(b, to) ? meet : [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2];
 }
 
-export function cornerCurve(corner: StreetCorner, out: number): Spot[] {
-  const from = edgeSpot(corner.a, out), to = edgeSpot(corner.b, out), pull = cornerPoint(corner, out);
+export function cornerCurve(corner: StreetCorner, out: number, end: number = out): Spot[] {
+  const from = edgeSpot(corner.a, out), to = edgeSpot(corner.b, end), pull = cornerPoint(corner, out, end);
   return Array.from({ length: STREET_CORNER.segments + 1 }, (_, i): Spot => {
     const t = i / STREET_CORNER.segments, u = 1 - t;
     return [u * u * from[0] + 2 * u * t * pull[0] + t * t * to[0], u * u * from[1] + 2 * u * t * pull[1] + t * t * to[1]];
@@ -92,9 +115,14 @@ const turnsUp = ({ a }: StreetCorner): boolean => {
   return nx * a.side * a.along[1] - nz * a.side * a.along[0] > 0;
 };
 
+function facesSky(positions: readonly number[], [a, b, c]: readonly [number, number, number]): boolean {
+  const at = (vertex: number, axis: 0 | 2): number => positions[vertex * 3 + axis] ?? 0;
+  return (at(b, 2) - at(a, 2)) * (at(c, 0) - at(a, 0)) - (at(b, 0) - at(a, 0)) * (at(c, 2) - at(a, 2)) >= 0;
+}
+
 function sweep(corner: StreetCorner, start: readonly EdgePoint[], end: readonly EdgePoint[]): THREE.BufferGeometry {
-  const positions: number[] = [], uvs: number[] = [], shades: number[] = [], indices: number[] = [];
-  const curves = start.map(([out]) => cornerCurve(corner, out)), stride = start.length, up = turnsUp(corner);
+  const positions: number[] = [], uvs: number[] = [], shades: number[] = [], faces: [number, number, number][] = [];
+  const curves = start.map(([out], k) => cornerCurve(corner, out, end[k]?.[0])), stride = start.length, up = turnsUp(corner);
   const middle = curves[Math.floor(stride / 2)] ?? [];
   let along = 0;
   for (let i = 0; i <= STREET_CORNER.segments; i++) {
@@ -113,11 +141,11 @@ function sweep(corner: StreetCorner, start: readonly EdgePoint[], end: readonly 
     if (i === STREET_CORNER.segments) continue;
     for (let k = 0; k + 1 < stride; k++) {
       const p = i * stride + k, q = p + 1, r = p + stride, s = r + 1;
-      if (up) indices.push(p, q, r, q, s, r);
-      else indices.push(p, r, q, q, r, s);
+      if (up) faces.push([p, q, r], [q, s, r]);
+      else faces.push([p, r, q], [q, r, s]);
     }
   }
-  return edgeGeometry(positions, uvs, shades, indices);
+  return edgeGeometry(positions, uvs, shades, faces.filter((face) => facesSky(positions, face)).flat());
 }
 
 function roadSlabs({ road, from, station }: CornerArm): Spot[][] {
@@ -156,6 +184,10 @@ function corneredAsphalt(corner: StreetCorner, y: number, index: number): THREE.
   return geometry;
 }
 
+function tipped(profile: readonly EdgePoint[], first: number, y: number): EdgePoint[] {
+  return profile.map(([, , shade], k): EdgePoint => [(first + k) * STREET_CORNER.tip, y, shade]);
+}
+
 export function buildStreetCorners(world: World, crossings: readonly Crossing[], y: number): CornerGeometry {
   const built: CornerGeometry = { asphalt: [], walks: [], curbs: [], gutters: [] };
   const edge = ({ road, station, side }: CornerArm) => {
@@ -168,6 +200,13 @@ export function buildStreetCorners(world: World, crossings: readonly Crossing[],
     built.walks.push(sweep(corner, from.walk, to.walk));
     built.curbs.push(sweep(corner, from.curb, to.curb));
     built.gutters.push(sweep(corner, pan, pan));
+  }
+  for (const corner of planHighwayCorners(world, crossings)) {
+    const from = edge(corner.a), pan = gutterPan(y);
+    built.asphalt.push(corneredAsphalt(corner, y, world.roads.indexOf(corner.a.road)));
+    built.walks.push(sweep(corner, from.walk, tipped(from.walk, from.curb.length - 1, y)));
+    built.curbs.push(sweep(corner, from.curb, tipped(from.curb, 0, y)));
+    built.gutters.push(sweep(corner, pan, tipped(pan, 1 - pan.length, y)));
   }
   return built;
 }

@@ -6,7 +6,7 @@ import { townCrossings } from '../../../sim/world/town.ts';
 import { buildWorld } from '../../../sim/world/world.ts';
 import { roadPointAt } from '../../../sim/world/roads.ts';
 import { sideJunctions, streetGaps, streetPavement } from './town-curbs.ts';
-import { buildStreetCorners, cornerCurve, planStreetCorners, STREET_CORNER } from './street-corners.ts';
+import { buildStreetCorners, cornerCurve, planHighwayCorners, planStreetCorners, STREET_CORNER } from './street-corners.ts';
 
 const world = buildWorld(MALIBU), crossings = townCrossings(world), corners = planStreetCorners(world, crossings);
 
@@ -28,12 +28,38 @@ test('every corner is a short turn that starts on one kerb and ends on the other
   }
 });
 
+test('a street that meets the highway rounds both kerbs onto its edge', () => {
+  const turns = planHighwayCorners(world, crossings), height = 0.05;
+  const curbs = buildStreetCorners(world, crossings, height).curbs.slice(planStreetCorners(world, crossings).length);
+  assert.equal(curbs.length, turns.length);
+  for (const id of ['avenue-0', 'harbor', 'seaview', 'las-flores']) assert.ok(turns.filter(({ a }) => a.road.id === id).length >= 2, id);
+  for (const [i, { a, b }] of turns.entries()) {
+    const built = curbs[i]?.getAttribute('position') ?? assert.fail(), stride = built.count / (STREET_CORNER.segments + 1);
+    const leaves = roadPointAt(a.road, a.station), lands = roadPointAt(b.road, b.station);
+    assert.equal(a.road.kind, 'street');
+    assert.notEqual(b.road.kind, 'street');
+    const starts = Math.hypot(built.getX(0) - leaves.x, built.getZ(0) - leaves.z) - a.road.halfWidth;
+    assert.ok(Math.abs(starts) < 0.01, `${a.road.id} kerb starts ${starts} from the edge`);
+    for (let k = built.count - stride; k < built.count; k++) {
+      const out = Math.hypot(built.getX(k) - lands.x, built.getZ(k) - lands.z) - b.road.halfWidth;
+      assert.ok(out > -0.01 && out < stride * STREET_CORNER.tip, `${a.road.id} kerb ends ${out} from ${b.road.id}`);
+      assert.ok(Math.abs(built.getY(k) - height) < 1e-6);
+    }
+  }
+});
+
 test('corner surfaces face up', () => {
   const { asphalt, walks, curbs, gutters } = buildStreetCorners(world, crossings, 0.05);
   for (const part of [...asphalt, ...walks, ...curbs, ...gutters]) {
     const normal = part.getAttribute('normal');
     assert.ok(normal instanceof THREE.BufferAttribute);
     for (let i = 0; i < normal.count; i++) assert.ok(normal.getY(i) > -1e-6);
+  }
+  const square = planStreetCorners(world, crossings).length;
+  for (const parts of [walks, curbs, gutters]) for (const [i, part] of parts.entries()) {
+    const rows = STREET_CORNER.segments + 1, stride = part.getAttribute('position').count / rows, whole = STREET_CORNER.segments * (stride - 1) * 2;
+    const kept = (part.getIndex()?.count ?? 0) / 3;
+    assert.ok(i < square ? kept === whole : kept > whole * 0.85, `corner ${i} keeps ${kept} of ${whole} triangles`);
   }
 });
 
