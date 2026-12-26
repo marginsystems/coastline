@@ -45,7 +45,7 @@ test('no stretch of wall runs further than a bay without a post', () => {
 test('all garden walls together stay a light mesh', () => {
   const group = buildBoundaries(lots, new THREE.MeshBasicMaterial());
   const triangles = group.children.reduce((sum, child) => sum + (child instanceof THREE.Mesh ? child.geometry.getAttribute('position').count / 3 : 0), 0);
-  assert.ok(triangles > 20_000 && triangles < 360_000, `${triangles} triangles`);
+  assert.ok(triangles > 20_000 && triangles < 480_000, `${triangles} triangles`);
 });
 
 test('two neighbours never draw a wall in the same place, and nothing else is lost', () => {

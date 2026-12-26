@@ -44,6 +44,13 @@ export interface DraftWindow {
 export type Spot = readonly [u: number, y: number, w: number];
 type Uv = readonly [number, number];
 
+export interface ShellPoint {
+  readonly at: Spot;
+  readonly normal: readonly [number, number, number];
+  readonly mark: Uv;
+  readonly tint: readonly [number, number, number];
+}
+
 const DRAFT = { white: 0xffffff, roofThickness: 0.16, foundation: -0.45, frame: 0.09, glassInset: 0.03, frameDepth: 0.08, lowPitch: 1e-4, thin: 0.02, thinFromAfar: 0.2 } as const;
 
 const colour = new THREE.Color();
@@ -78,6 +85,24 @@ export function createDraft(mirrored = false, afar = false, smallest: number = D
   const quad = (spots: readonly [Spot, Spot, Spot, Spot], marks: readonly [Uv, Uv, Uv, Uv], style: Skin, pane?: Uv): void => {
     triangle([spots[0], spots[1], spots[2]], [marks[0], marks[1], marks[2]], style, pane);
     triangle([spots[0], spots[2], spots[3]], [marks[0], marks[2], marks[3]], style, pane);
+  };
+
+  const shell = (points: readonly ShellPoint[], faces: readonly (readonly [number, number, number])[], skin: keyof typeof SKIN): void => {
+    for (const face of faces) {
+      const [p, q, r] = face.map((i) => points[i]);
+      if (!p || !q || !r) continue;
+      a.fromArray(p.at);
+      b.fromArray(q.at).sub(a);
+      c.fromArray(r.at).sub(a);
+      const [nx, ny, nz] = b.cross(c).toArray(), outward = [p, q, r].reduce((sum, { normal }) => sum + normal[0] * nx + normal[1] * ny + normal[2] * nz, 0);
+      for (const { at, normal, mark, tint } of outward < 0 ? [p, r, q] : [p, q, r]) {
+        positions.push(...at);
+        normals.push(...normal);
+        uvs.push(...mark);
+        colours.push(...tint);
+        skins.push(SKIN[skin], COAT.fixed, 0, 0);
+      }
+    }
   };
 
   const frame = ({ u0, u1, back, front }: Footprint, face: Face) => {
@@ -274,7 +299,7 @@ export function createDraft(mirrored = false, afar = false, smallest: number = D
     return result;
   };
 
-  return { triangle, quad, plate, box, slab, gable, hip, shed, flat, pane, door, garageDoor, post, walls, geometry, windows };
+  return { triangle, quad, shell, plate, box, slab, gable, hip, shed, flat, pane, door, garageDoor, post, walls, geometry, windows };
 }
 
 export type Draft = ReturnType<typeof createDraft>;

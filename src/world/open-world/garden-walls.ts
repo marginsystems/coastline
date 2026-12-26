@@ -1,12 +1,11 @@
 import * as THREE from 'three';
 import type { GardenStrip, HouseLot } from '../../../sim/world/neighborhoods.ts';
+import { hedgeShell } from './hedge-shape.ts';
 import { createDraft, FACES, type Face, type Footprint, type Skin } from './residence-draft.ts';
 
 export const GARDEN_WALL = {
   district: 260,
   foundation: -0.4,
-  hedgeStep: 12,
-  hedge: 0x5d7a3a,
   capStone: 0xb9ad99,
   cornerDrop: 0.02,
   shortest: 0.4,
@@ -40,7 +39,6 @@ interface Run {
   readonly length: number;
   readonly thickness: number;
   readonly long: readonly Face[];
-  readonly ends: readonly Face[];
   part(from: number, to: number, grow?: number): Footprint;
 }
 
@@ -49,20 +47,17 @@ const runsAlongX = ({ minX, maxX, minZ, maxZ }: GardenStrip): boolean => maxX - 
 function runOf(strip: GardenStrip): Run {
   const { minX, maxX, minZ, maxZ } = strip, alongX = runsAlongX(strip);
   return alongX ? {
-    alongX, length: maxX - minX, thickness: maxZ - minZ, long: ['front', 'back'], ends: ['left', 'right'],
+    alongX, length: maxX - minX, thickness: maxZ - minZ, long: ['front', 'back'],
     part: (from, to, grow = 0) => ({ u0: minX + from, u1: minX + to, back: minZ - grow, front: maxZ + grow }),
   } : {
-    alongX, length: maxZ - minZ, thickness: maxX - minX, long: ['left', 'right'], ends: ['back', 'front'],
+    alongX, length: maxZ - minZ, thickness: maxX - minX, long: ['left', 'right'],
     part: (from, to, grow = 0) => ({ u0: minX - grow, u1: maxX + grow, back: minZ + from, front: minZ + to }),
   };
 }
 
 function plantHedge(draft: Draft, strip: GardenStrip): void {
-  const run = runOf(strip), pieces = Math.max(1, Math.ceil(run.length / GARDEN_WALL.hedgeStep)), leaf: Skin = { skin: 'leaf', tint: GARDEN_WALL.hedge };
-  for (let i = 0; i < pieces; i++) {
-    const faces = [...run.long, ...run.ends.filter((_, k) => i === (k === 0 ? 0 : pieces - 1))];
-    draft.box(run.part(run.length * i / pieces, run.length * (i + 1) / pieces), GARDEN_WALL.foundation, strip.height, leaf, leaf, faces);
-  }
+  const { points, faces } = hedgeShell(strip);
+  draft.shell(points, faces, 'leaf');
 }
 
 export function buildBoundary(draft: Draft, strip: GardenStrip, kind: BoundaryKind, tone: number): void {

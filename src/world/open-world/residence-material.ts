@@ -81,9 +81,9 @@ vec3 skinPattern(vec2 p, float foot) {
   }
   if (${is('leaf')}) {
     float near = skinFade(0.09, foot), tuft = skinNoise(p * 11.0) * 0.55 + skinNoise(p * 27.0) * 0.45;
-    float clump = mix(0.5, skinNoise(p * 2.7 + 5.0), skinFade(0.37, foot)) * 0.5 + mix(0.5, skinNoise(p * 6.1), skinFade(0.16, foot)) * 0.5;
+    float clump = smoothstep(0.1, 0.9, mix(0.5, skinNoise(p * 2.7 + 5.0), skinFade(0.37, foot)) * 0.5 + mix(0.5, skinNoise(p * 6.1), skinFade(0.16, foot)) * 0.5);
     float bare = hedgeBare(vSkinGround), leafy = mix(0.24 + 0.76 * clump, 0.34 + 0.8 * tuft, near * (1.0 - 0.5 * bare));
-    return vec3(tuft * 0.018 * near, leafy * (0.82 + 0.36 * broad) * mix(${HEDGE_LEAVES.under.toFixed(2)}, 1.0, bare), 0.0);
+    return vec3(tuft * 0.018 * near + clump * 0.025 * skinFade(0.37, foot) * bare, leafy * (0.82 + 0.36 * broad) * mix(${HEDGE_LEAVES.under.toFixed(2)}, ${HEDGE_LEAVES.afar.toFixed(2)}, bare), 0.0);
   }
   return vec3(0.0, 1.0, 0.0);
 }

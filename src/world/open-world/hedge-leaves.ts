@@ -27,6 +27,7 @@ export const HEDGE_LEAVES = {
   toneSpread: [0.85, 1.25],
   roughness: 0.78,
   under: 0.5,
+  afar: 0.78,
   sway: 0.09,
   swayRate: [1.7, 2.3],
   swayDrift: [2.9, 3.7],
