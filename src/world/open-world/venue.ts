@@ -23,6 +23,7 @@ import { instanceViews } from './instance-views.ts';
 import type { Stage } from '../../render/stage.ts';
 import { oceanSurface } from '../ocean.ts';
 import { seededRandom } from '../random.ts';
+import { groundShineGlsl, matteGround } from '../ground-shine.ts';
 import { surfaceMaps, surfaceUrl, tiledTexture } from '../surfaces.ts';
 import { forestOf, type Forest, type TreeSpot } from '../trees.ts';
 import type { Venue, VenueInfo } from '../venue.ts';
@@ -163,7 +164,8 @@ diffuseColor.rgb *= 1.16 + windRows * sandLod * 0.076 * (1.0 - trample);
 diffuseColor.rgb = sandTrampleColour(diffuseColor.rgb, vSandPoint, trample, vSandDampness);
 diffuseColor.rgb *= mix(1.02, 0.56, smoothstep(0.24, 0.83, vSandDampness));`)
       .replace('#include <normal_fragment_maps>', TRAMPLED_NORMAL_FRAGMENT)
-      .replace('#include <roughnessmap_fragment>', SAND_ROUGHNESS_FRAGMENT);
+      .replace('#include <roughnessmap_fragment>', SAND_ROUGHNESS_FRAGMENT)
+      .replace('#include <lights_fragment_end>', groundShineGlsl('vSandDampness', 'loose'));
   };
   const sand = onGround(new THREE.Mesh(sandGeometry, sandMaterial), 'sand');
   sand.name = 'Malibu beach sand';
@@ -268,10 +270,10 @@ function assembleHills(
   const forest = hillTrees(world, spots, townTrees, assets);
   group.add(hills, forest.group);
   if (sandDunes.length) {
-    const sandRises = onGround(new THREE.Mesh(mergeGeometries(sandDunes), new THREE.MeshPhysicalMaterial({
+    const sandRises = onGround(new THREE.Mesh(mergeGeometries(sandDunes), matteGround(new THREE.MeshPhysicalMaterial({
       ...surfaceMaps('beach_sand', 1.5, 1.5), color: look.sandColour, roughness: 1,
       specularIntensity: BEACH_SAND.specularIntensity,
-    })), 'sand');
+    }), 'loose')), 'sand');
     sandRises.name = 'Malibu sand rises';
     sandRises.receiveShadow = true;
     sandRises.layers.set(UNREFLECTED_LAYER);

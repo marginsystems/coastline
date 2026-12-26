@@ -39,3 +39,12 @@ test('soaked ground gets its full shine back when a wetness is given', () => {
   assert.match(source, /indirectSpecular \*= mix\([\d.]+, 1\.0, groundSoaked\);/);
   assert.ok(ROAD.dryWetness < GROUND_SHINE.soaking[0] && GROUND_SHINE.soaking[1] < 1);
 });
+
+test('loose ground reflects less sun than paving, and as much when soaked', () => {
+  assert.ok(GROUND_SHINE.loose < GROUND_SHINE.sun / 3);
+  const paved = groundShineGlsl('wet'), loose = groundShineGlsl('wet', 'loose');
+  assert.equal(loose, paved.replace(GROUND_SHINE.sun.toFixed(2), GROUND_SHINE.loose.toFixed(2)));
+  assert.notEqual(loose, paved);
+  const keys = (['paved', 'loose'] as const).map((kind) => matteGround(new THREE.MeshStandardMaterial(), kind).customProgramCacheKey());
+  assert.notEqual(keys[0], keys[1]);
+});

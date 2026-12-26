@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { groundShineGlsl } from '../ground-shine.ts';
 import { surfaceUrl, tiledTexture } from '../surfaces.ts';
 
 export const HILL_TERRAIN = {
@@ -173,7 +174,8 @@ export function patchHillShader(shader: HillShader, rock: THREE.Texture): void {
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <common>', FRAGMENT_PARS)
     .replace('#include <map_fragment>', MAP_FRAGMENT)
-    .replace('#include <normal_fragment_maps>', NORMAL_FRAGMENT);
+    .replace('#include <normal_fragment_maps>', NORMAL_FRAGMENT)
+    .replace('#include <lights_fragment_end>', groundShineGlsl(undefined, 'loose'));
 }
 
 export function hillTerrainMaterial(): THREE.MeshStandardMaterial {
