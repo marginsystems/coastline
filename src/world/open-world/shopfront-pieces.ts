@@ -7,6 +7,7 @@ import { SHOP_SIGN, storefrontSign, signCentre, signStyle, tradeTile } from './s
 import { awningFrameShape } from './shop-awnings.ts';
 import { interiorCode } from './shop-interiors.ts';
 import type { AddPart, ArchitecturePart } from './town-architecture.ts';
+import { doorSill } from './town-commercial-shell.ts';
 
 export const SHOPFRONT_LOOK = {
   paneOutset: 0.065,
@@ -244,6 +245,7 @@ export function shopfrontPieces(sink: ShopfrontSink, unit: ShopUnit, accessible 
       vitrine(sink, unit, bay.vitrine, trim, openVitrine, glassId, vitrineGlass?.link);
     }
     if (bay.door) entryBay(sink, unit, bay, trim, accessible, vitrineGlass);
+    if (bay.door && accessible) doorSill(sink.add, bay.door.u, bay.door.width);
   }
   fascia(sink, unit);
   awningFrame(sink, unit);

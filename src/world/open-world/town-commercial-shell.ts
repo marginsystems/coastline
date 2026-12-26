@@ -1,7 +1,7 @@
 import { warehouseOpenings } from '../../../sim/world/building-facade.ts';
 import type { Block, World } from '../../../sim/world/world.ts';
 import type { BuildingSolid } from '../../../sim/world/storefront.ts';
-import { vitrineBayKey, type FaceOpening } from '../../../sim/world/commercial-interiors.ts';
+import { COMMERCIAL_INTERIOR, vitrineBayKey, type FaceOpening } from '../../../sim/world/commercial-interiors.ts';
 import type { ShopUnit } from '../../../sim/world/shopfronts.ts';
 import type { AddPart, ArchitecturePart, MaterialKey } from './town-architecture.ts';
 
@@ -16,6 +16,13 @@ const LOBBY_FRAME = {
   casingProjection: 0.28,
   lintelProjection: 0.29,
 } as const;
+
+const DOOR_SILL = { base: -0.1, lip: 0.008, lap: 0.05, tint: 0xa39c90 } as const;
+
+export function doorSill(add: AddPart, u: number, width: number): void {
+  const { base, lip, lap, tint } = DOOR_SILL, top = COMMERCIAL_INTERIOR.floorTopY + lip, deep = COMMERCIAL_INTERIOR.wall + 2 * lap;
+  add('paving', u, (base + top) / 2, -COMMERCIAL_INTERIOR.wall / 2, [width, top - base, deep], tint);
+}
 
 export function hollowShellFor(world: World, block: Block): readonly BuildingSolid[] | undefined {
   return (
@@ -68,6 +75,7 @@ export function openEntranceFrame(add: AddPart, u: number, base: number, width: 
   for (const side of [-1, 1]) {
     add('wall', u + side * (width * 0.5 + f.frame * 0.5), base + f.doorHeight * 0.5, f.casingProjection, [f.frame, f.doorHeight + f.frame, f.casingDepth], surround);
   }
+  doorSill(add, u, width);
   add('wall', u, lintel + f.frame, f.lintelProjection, [width + 2 * f.frame, f.frame, f.casingDepth], surround);
 }
 

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { buildingFaces, buildingFrontage, DISPLAY_GLASS, facadeTrim } from '../../../sim/world/building-facade.ts';
+import { COMMERCIAL_INTERIOR } from '../../../sim/world/commercial-interiors.ts';
 import { shatterInteriorGlass } from '../../../sim/world/interior-glass.ts';
 import { MALIBU } from '../../../sim/world/malibu.ts';
 import { awningShape, planShopStreet, SHOPFRONT } from '../../../sim/world/shopfronts.ts';
@@ -134,5 +135,25 @@ test('carved shop vitrines link to interiorGlass shatter listeners and every sho
     const boxes: KitBox[] = [];
     buildShopRoomBoxes(room, boxes);
     assert.ok(boxes.length >= 25, `${room.unit.name} should have a furnished interior, got ${boxes.length} boxes`);
+  }
+});
+
+test('no bare ground shows between the sidewalk and the floor of a shop you can enter', () => {
+  const { shops } = buildWorld(MALIBU).commercialInteriors;
+  assert.ok(shops.length > 0);
+  for (const room of shops) {
+    const parts: ArchitecturePart[] = [];
+    shopfrontPieces({
+      add(kind, x, y, z, size, tint) { parts.push({ kind, x, y, z, size, tint, yaw: 0 }); },
+      last: () => parts.at(-1), link: () => undefined,
+    }, room.unit, true);
+    const sills = parts.filter((part) => part.kind === 'paving'), doors = room.unit.bays.flatMap((bay) => bay.door ? [bay.door] : []);
+    assert.equal(sills.length, doors.length);
+    sills.forEach((sill, i) => {
+      assert.deepEqual([sill.x, sill.size[0]], [doors[i]?.u, doors[i]?.width]);
+      assert.ok(sill.z + sill.size[2] / 2 > 0 && sill.z - sill.size[2] / 2 < -COMMERCIAL_INTERIOR.wall - 0.02, room.unit.name);
+      const top = sill.y + sill.size[1] / 2;
+      assert.ok(top > SHOPFRONT.apronTop && top - COMMERCIAL_INTERIOR.floorTopY < 0.02);
+    });
   }
 });
