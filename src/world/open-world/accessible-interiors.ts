@@ -7,6 +7,7 @@ import { freezeStaticTransforms } from '../../three-kit/freeze-static.ts';
 import { buildDoorViews } from './door-views.ts';
 import { createGlassShards } from './glass-shards.ts';
 import { buildHomeInteriorViews } from './home-interior-views.ts';
+import { buildHospitalInteriorViews } from './hospital-interior-views.ts';
 import { buildInteriorLightRig } from './interior-lights.ts';
 import { setInteriorNight } from './interior-materials.ts';
 import { buildInteriorPropViews } from './interior-prop-views.ts';
@@ -33,6 +34,7 @@ export function buildAccessibleInteriors(world: World): AccessibleInteriorsView 
   const shops = buildShopInteriorViews(world);
   const offices = buildOfficeFloorViews(world);
   const residences = buildResidenceInteriorViews(world);
+  const hospitals = buildHospitalInteriorViews(world);
   const props = buildInteriorPropViews(world);
   const lights = buildInteriorLightRig([
     ...homes.lamps,
@@ -40,6 +42,7 @@ export function buildAccessibleInteriors(world: World): AccessibleInteriorsView 
     ...shops.lamps,
     ...offices.lamps,
     ...residences.lamps,
+    ...hospitals.lamps,
   ]);
   const glassBursts = [211, 463, 787].map((seed) => ({
     ...createGlassShards(seed, 28, 'away-from-wall'),
@@ -50,13 +53,13 @@ export function buildAccessibleInteriors(world: World): AccessibleInteriorsView 
   }));
   let nextBurst = 0;
   let clockSeconds = 0;
-  const geometryGroups = [doors.group, homes.group, standalones.group, shops.group, offices.group, residences.group, props.group];
+  const geometryGroups = [doors.group, homes.group, standalones.group, shops.group, offices.group, residences.group, hospitals.group, props.group];
   for (const part of geometryGroups) {
     part.traverse((obj) => {
       if (obj instanceof THREE.Mesh) obj.layers.set(UNREFLECTED_LAYER);
     });
   }
-  for (const staticInterior of [homes.group, standalones.group, shops.group, offices.group, residences.group, props.group]) {
+  for (const staticInterior of [homes.group, standalones.group, shops.group, offices.group, residences.group, hospitals.group, props.group]) {
     freezeStaticTransforms(staticInterior);
   }
   group.add(...geometryGroups, ...glassBursts.map((b) => b.mesh), lights.group);
@@ -92,6 +95,7 @@ export function buildAccessibleInteriors(world: World): AccessibleInteriorsView 
       shops.update(x, z);
       offices.update(x, z);
       residences.update(x, z);
+      hospitals.update(x, z);
       props.update(x, z);
       lights.update(x, y, z, isUnderRoof(world, x, y, z));
       for (const burst of glassBursts) {
@@ -108,6 +112,7 @@ export function buildAccessibleInteriors(world: World): AccessibleInteriorsView 
       shops.dispose();
       offices.dispose();
       residences.dispose();
+      hospitals.dispose();
       props.dispose();
       lights.dispose();
       for (const burst of glassBursts) {

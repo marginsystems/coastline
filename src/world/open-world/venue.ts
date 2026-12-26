@@ -488,7 +488,7 @@ export function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWor
       rails.lines.setViewport(view.viewportWidth, view.viewportHeight);
       const detailReach = view.townDetailMetres ?? 120;
       gutters.update(elapsed, view.x, view.z, atmosphere.rain, roads.road.retained.value);
-      hospitals.update(view.x, view.z, elapsed);
+      hospitals.update(view.x, view.z, 1 - lightingDay);
       interiors.update(view.x, view.z, view.y ?? 0, elapsed);
       buildings.update(view.x, view.z, detailReach, lightingDay, elapsed, atmosphere.clouds);
       planting.update(view.x, view.z, detailReach);

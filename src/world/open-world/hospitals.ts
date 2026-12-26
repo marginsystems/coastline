@@ -1,182 +1,138 @@
 import * as THREE from 'three';
-import { smoothstep } from '../../../sim/math.ts';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { lerp, smoothstep } from '../../../sim/math.ts';
 import { doorStateByTag } from '../../../sim/world/doors.ts';
 import { WARD, type Hospital } from '../../../sim/world/hospital.ts';
 import type { World } from '../../../sim/world/world.ts';
 import { freezeStaticTransforms } from '../../three-kit/freeze-static.ts';
+import { hospitalArt, hospitalCells, hospitalPrints, type Print } from './hospital-art.ts';
+import { interiorGlass } from './interior-materials.ts';
+import { createDraft, type Footprint, type Skin } from './residence-draft.ts';
+import { residenceMaterial } from './residence-material.ts';
 
-const DESIGN = {
-  porcelain: 0xe3eeed, sea: 0x006d72, deep: 0x104255, mint: 0x92ccbf, rail: 0x90a5b2,
-  walnut: 0xae7546, sand: 0xebd4af, tile: 0xb1c7cb, rubber: 0x213443, braces: 0x507287,
-  sheet: 0x629fc0, lamp: 0xfcffef, close: 32, visible: 175, slide: 1.49, trackZ: -0.36,
+const HALF = WARD.width / 2, TOP = WARD.floor + WARD.canopyY + WARD.canopyThickness / 2, UNDER = TOP - WARD.canopyThickness;
+
+export const HOSPITAL_FRONT = {
+  tint: { plaster: 0xe3d8c2, stone: 0xb9b0a0, bronze: 0x3a3733, teal: 0x123f47, oak: 0xb07f52, white: 0xf4f1e8, amber: 0xffdfae, leaf: 0x5d8a4c, planter: 0x8f6a45, red: 0xb7352b },
+  sill: { low: -0.3, high: 0.6, back: -0.16, out: 0.1, cap: 0.05, capOut: 0.14 },
+  pier: { width: 0.5, out: 0.16 },
+  jamb: { width: 0.2, out: 0.06 },
+  mullions: { at: [3.33, 4.92], width: 0.07, back: -0.13, out: 0.03, rail: 2.05, railHeight: 0.05 },
+  head: { low: 2.6, high: 2.69 },
+  lining: { low: 2.69, out: 0.08 },
+  canopy: { band: 0.1, edge: 0.03, soffit: 0.02, lamps: [-5.6, -3.4, -1.1, 1.1, 3.4, 5.6], lampSize: 0.3, lampFrom: 0.85 },
+  fascia: { high: 5.72, out: 0.2, cap: 0.09, capOut: 0.27 },
+  board: { width: 11.2, low: 4.4, high: 5.52, out: 0.27 },
+  planter: { from: 3.5, to: 6.3, low: -0.3, high: 0.5, out: 0.44, leaves: 0.36, inset: 0.05 },
+  name: { width: 10.9, y: 4.96, out: 0.285 },
+  emergency: { width: 3.9, out: 0.045 },
+  glass: { out: -0.05, tint: 0xa9c6c9, opacity: 0.17 },
+  door: { trackZ: -0.36, slide: 1.49, height: 2.58, glass: 0.03, frame: 0.07, thick: 0.06, rails: [0.05, 1.05, 2.54] },
+  print: { day: 0.18, night: 1.15, roughness: 0.6 },
+  frame: { roughness: 0.42, metalness: 0.5 },
+  close: 32,
+  visible: 320,
 } as const;
 
-function label(parent: THREE.Group, text: string, x: number, y: number, z: number, w: number, h: number, inside = false) {
-  const canvas = document.createElement('canvas');
-  canvas.width = 1024;
-  canvas.height = Math.round(canvas.width * h / w);
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-  ctx.fillStyle = '#103849';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  const size = canvas.height * 0.61;
-  ctx.fillStyle = '#7be9d3';
-  ctx.fillRect(0, 0, 12, canvas.height);
-  ctx.fillStyle = '#f9fffe';
-  ctx.font = '800 ' + size + 'px Saira, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(text.toUpperCase(), 512, canvas.height * 0.53, 950);
-  const map = new THREE.CanvasTexture(canvas);
-  map.colorSpace = THREE.SRGBColorSpace;
-  map.anisotropy = 4;
-  const sign = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map }));
-  sign.position.set(x, y, z);
-  if (inside) sign.rotation.y = Math.PI;
-  parent.add(sign);
+const F = HOSPITAL_FRONT;
+type Tint = keyof typeof F.tint;
+const paint = (tint: Tint, skin: Skin['skin'] = 'plain'): Skin => ({ skin, tint: F.tint[tint] });
+const SIDES = [-1, 1] as const;
+const FACE: Footprint = { u0: -HALF, u1: HALF, back: -WARD.depth, front: 0 };
+
+export function draftFront(): THREE.BufferGeometry {
+  const draft = createDraft();
+  const across = (side: number, from: number, to: number): readonly [number, number] => side > 0 ? [from, to] : [-to, -from];
+  const face = (h: readonly [number, number], y0: number, y1: number, inner: number, outer: number, skin: Skin): void => draft.plate(FACE, 'front', h[0], h[1], y0, y1, inner, outer, skin);
+  const post = (h: readonly [number, number], y0: number, y1: number, back: number, front: number, skin: Skin): void => draft.box({ u0: h[0], u1: h[1], back, front }, y0, y1, skin);
+  const { sill, pier, jamb, mullions, head, lining, canopy, fascia, board, planter } = F;
+  for (const side of SIDES) {
+    const bay = across(side, WARD.opening, HALF), window = across(side, WARD.opening + jamb.width, HALF - pier.width);
+    face(bay, sill.low, sill.high, sill.back, sill.out, paint('stone', 'stucco'));
+    face(bay, sill.high, sill.high + sill.cap, sill.back, sill.capOut, paint('white'));
+    post(across(side, HALF - pier.width, HALF), sill.high + sill.cap, lining.low, sill.back, pier.out, paint('plaster'));
+    post(across(side, WARD.opening, WARD.opening + jamb.width), WARD.floor, lining.low, sill.back, jamb.out, paint('bronze'));
+    for (const at of mullions.at) post(across(side, at - mullions.width / 2, at + mullions.width / 2), sill.high + sill.cap, head.low, mullions.back, mullions.out, paint('bronze'));
+    post(window, mullions.rail, mullions.rail + mullions.railHeight, mullions.back, mullions.out, paint('bronze'));
+    post(window, head.low, head.high, mullions.back, mullions.out, paint('bronze'));
+    const box = across(side, planter.from, planter.to), leaves = across(side, planter.from + planter.inset, planter.to - planter.inset);
+    face(box, planter.low, planter.high, sill.out, planter.out, paint('planter', 'plank'));
+    face(leaves, planter.high, planter.high + planter.leaves, sill.out, planter.out - planter.inset, paint('leaf', 'leaf'));
+  }
+  const whole = [-HALF, HALF] as const;
+  face(whole, lining.low, UNDER, sill.back, lining.out, paint('oak', 'plank'));
+  draft.box({ u0: -HALF, u1: HALF, back: 0, front: WARD.canopyFront }, UNDER, TOP, paint('white'));
+  draft.box({ u0: -HALF + canopy.band, u1: HALF - canopy.band, back: lining.out, front: WARD.canopyFront - canopy.band }, UNDER - canopy.soffit, UNDER, paint('oak', 'plank'));
+  for (const at of canopy.lamps) draft.box({ u0: at - canopy.lampSize / 2, u1: at + canopy.lampSize / 2, back: canopy.lampFrom, front: canopy.lampFrom + canopy.lampSize }, UNDER - 2 * canopy.soffit, UNDER - canopy.soffit, paint('amber', 'glow'));
+  face(whole, TOP, fascia.high, 0, fascia.out, paint('plaster'));
+  face(whole, fascia.high, fascia.high + fascia.cap, 0, fascia.capOut, paint('stone'));
+  face([-board.width / 2, board.width / 2], board.low, board.high, fascia.out, board.out, paint('teal'));
+  const { emergency } = F;
+  face([-emergency.width / 2 - canopy.edge, emergency.width / 2 + canopy.edge], UNDER, TOP, WARD.canopyFront, WARD.canopyFront + canopy.edge, paint('red'));
+  return draft.geometry();
 }
 
-function furnish(ward: Hospital) {
-  const C = DESIGN, group = new THREE.Group();
-  group.position.set(ward.x, WARD.floor, ward.z);
-  group.name = ward.name + ' Hospital';
-  const pieces: { matrix: THREE.Matrix4; color: number }[] = [];
-  const box = (x: number, y: number, z: number, w: number, h: number, d: number, color: number) => {
-    pieces.push({ matrix: new THREE.Matrix4().makeScale(w, h, d).setPosition(x, y, z), color });
-  };
-  const half = WARD.width / 2, top = WARD.height - WARD.floor, mid = -WARD.depth / 2;
-  box(0, -0.08, mid, WARD.width, 0.16, WARD.depth, C.tile);
-  box(0, top, mid, WARD.width, 0.05, WARD.depth, C.porcelain);
-  box(0, top / 2, -WARD.depth, WARD.width, top, 0.09, C.porcelain);
-  box(0, 1.21, -WARD.depth + 0.08, WARD.width, 0.56, 0.09, C.mint);
-  for (let i = 1; i < 13; i++) {
-    box(0, 0.002, -i, WARD.width, 0.004, 0.012, C.rail);
-    box(i - half, 0.002, mid, 0.012, 0.004, WARD.depth, C.rail);
-  }
-  for (const side of [-1, 1]) {
-    box(side * 1.35, 0.005, -4.2, 0.095, 0.008, 8.36, C.sea);
-    box(side * half, top / 2, mid, 0.09, top, WARD.depth, C.porcelain);
-    box(side * (half - 0.08), 0.89, mid, 0.12, 0.21, WARD.depth, C.sea);
-    box(side * 4.31, top / 2, -5, 5.38, top, 0.2, C.porcelain);
-    box(side * 4.31, 0.89, -5, 5.39, 0.16, 0.25, C.mint);
-    box(side * 1.61, 1.34, -5, 0.12, 2.68, 0.29, C.sea);
-    box(side * (half + WARD.opening) / 2, 1.31, -0.08, half - WARD.opening, 2.62, 0.16, C.mint);
-    box(side * 4.24, 1.57, -0.18, 5.4, 1.42, 0.08, C.braces);
-    for (let k = 0; k < 3; k++) {
-      box(side * (2.43 + k * 1.81), 1.44, 0.04, 1.69, 1.98, 0.13, C.deep);
-      box(side * (2.43 + k * 1.81), 1.53, -0.23, 1.69, 1.33, 0.08, C.tile);
-    }
-    for (let j = 1; j < 5; j++) {
-      box(side * 2.36, top - 0.055, -j * 2.66, 1.82, 0.07, 0.63, C.rail);
-      box(side * 2.36, top - 0.09, -j * 2.66, 1.73, 0.04, 0.55, C.lamp);
-    }
-    for (let i = 0; i < 15; i++) {
-      box(side * (3.57 + i * 0.111), 1.62, -10.4 + (i % 2) * 0.08, 0.12, 2.72, 0.1, i % 2 ? C.mint : C.tile);
-    }
-    box(side * 4.3, 3.09, -10.37, 1.86, 0.06, 0.06, C.rail);
-  }
-  box(0, 3.04, -5, 3.24, 0.92, 0.23, C.sea);
-  box(0, 3.07, -0.08, WARD.width, 0.96, 0.24, C.deep);
-  box(0, 4.33, 0.085, WARD.width, 1.61, 0.25, C.porcelain);
-  box(0, 3.64, 1.01, WARD.width, 0.25, 2.1, C.sea);
-  box(0, 3.43, 1.46, 9.5, 0.09, 0.48, C.lamp);
-  box(-5.2, 3.01, 0.13, 0.28, 0.93, 0.14, C.mint);
-  box(-5.2, 3.01, 0.13, 0.93, 0.28, 0.15, C.mint);
-  label(group, ward.name + '  •  Hospital', 0, 3, 0.16, 8.5, 0.85);
-  label(group, 'Exit  ↑', 0, 2.94, -0.235, 2.48, 0.53, true);
-  label(group, '↑  Lobby  /  Exit', 0, 2.91, -5.14, 3.15, 0.56, true);
-  label(group, 'Recovery   01', 0, 2.91, -4.86, 3.15, 0.56);
-  label(group, '01     •     Recovery', 0, 2.05, -12.4, 3.58, 0.55);
-  const z = WARD.bedZ, mattress = WARD.mattress;
-  box(0, 0.28, z, 2.31, 0.11, 0.99, C.rail);
-  box(0, mattress - 0.063, z, WARD.bedWidth, 0.126, WARD.bedDepth, C.porcelain);
-  box(-0.79, mattress + 0.021, z, 0.44, 0.042, 0.75, C.sand);
-  box(0.95, mattress + 0.025, z, 0.36, 0.05, 0.99, C.sheet);
-  for (const side of [-1, 1]) {
-    box(side * 1.145, 0.46, z, 0.058, 0.44, 1, C.rail);
-    box(side * 1.145, 0.68, z, 0.084, 0.055, 1, C.sea);
-    for (const pos of [-1, 1]) {
-      box(side * 0.96, 0.17, z + pos * 0.38, 0.062, 0.2, 0.062, C.rail);
-      box(side * 0.96, 0.062, z + pos * 0.38, 0.135, 0.125, 0.09, C.rubber);
-    }
-  }
-  box(-1.44, 1.02, z - 0.66, 0.035, 2.04, 0.035, C.rail);
-  box(-1.44, 2.04, z - 0.66, 0.41, 0.035, 0.035, C.rail);
-  box(-1.28, 1.84, z - 0.66, 0.18, 0.33, 0.085, C.porcelain);
-  box(-1.28, 1.77, z - 0.61, 0.16, 0.15, 0.02, C.mint);
-  box(-1.28, 1.46, z - 0.65, 0.012, 0.47, 0.012, C.rail);
-  box(-1.44, 0.05, z - 0.66, 0.52, 0.1, 0.088, C.braces);
-  box(-1.44, 0.05, z - 0.66, 0.088, 0.1, 0.52, C.braces);
-  box(-1.97, 0.44, z, 0.76, 0.88, 0.58, C.walnut);
-  box(-1.97, 0.89, z, 0.82, 0.05, 0.64, C.sand);
-  box(-1.97, 1.17, z, 0.58, 0.45, 0.22, C.rail);
-  box(-1.97, 1.17, z + 0.12, 0.53, 0.39, 0.035, C.rubber);
-  for (let i = 0; i < 36; i++) {
-    const pulse = [0, 0, 0, 1, -2, 6, -4, 1, 0, 0, 1, 0][i % 12] ?? 0;
-    box(-2.2 + i * 0.013, 1.2 + pulse * 0.018, z + 0.14, 0.014, 0.015 + 0.012 * Math.abs(pulse), 0.015, 0x50ffc3);
-  }
-  box(WARD.counter, 0.48, WARD.stationZ, 3.42, 0.95, 0.69, C.walnut);
-  box(WARD.counter, 1, WARD.stationZ, 3.5, 0.07, 0.76, C.porcelain);
-  box(4.59, 1.32, WARD.stationZ, 0.66, 0.45, 0.1, C.rubber);
-  box(4.59, 1.09, WARD.stationZ, 0.08, 0.19, 0.07, C.rail);
-  label(group, 'Admissions', WARD.counter, 0.62, WARD.stationZ + 0.36, 2.4, 0.43);
-  for (const x of [-5.33, -4.5, -3.67, -2.84]) {
-    box(x, 0.39, -1.8, 0.78, 0.16, 0.64, C.sea);
-    box(x, 0.68, -1.49, 0.78, 0.55, 0.11, C.sea);
-    for (const leg of [-0.29, 0.29]) box(x + leg, 0.17, -1.8, 0.055, 0.35, 0.54, C.rail);
-  }
-  const shell = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial({
-    roughness: 0.62, emissive: 0x233232,
-  }), pieces.length);
-  pieces.forEach((part, i) => { shell.setMatrixAt(i, part.matrix); shell.setColorAt(i, new THREE.Color(part.color)); });
-  shell.receiveShadow = true;
-  group.add(shell);
-  const doors = [-1, 1].map((side) => {
-    const door = new THREE.Group();
-    const glass = new THREE.Mesh(new THREE.BoxGeometry(WARD.opening, 2.58, 0.04), new THREE.MeshStandardMaterial({
-      color: C.mint, transparent: true, opacity: 0.32, depthWrite: false,
-    }));
-    glass.position.y = 1.29;
-    door.add(glass);
-    const frame = new THREE.MeshStandardMaterial({ color: C.deep });
-    for (const y of [0.08, 1.14, 2.53]) {
-      const strip = new THREE.Mesh(new THREE.BoxGeometry(WARD.opening, 0.096, 0.075), frame);
-      strip.position.y = y;
-      door.add(strip);
-    }
-    door.position.set(side * WARD.opening / 2, 0, C.trackZ);
-    group.add(door);
-    return { side, door };
-  });
-  return { group, doors, ward, lastSlide: -1 };
+export function frontGlass(): THREE.BufferGeometry {
+  const { sill, jamb, pier, head, glass } = F, low = sill.high + sill.cap, tall = head.low - low, wide = HALF - pier.width - WARD.opening - jamb.width;
+  const panes = SIDES.map((side) => new THREE.PlaneGeometry(wide, tall).translate(side * (WARD.opening + jamb.width + wide / 2), low + tall / 2, glass.out));
+  return mergeGeometries(panes);
+}
+
+function doorFrame(): THREE.BufferGeometry {
+  const { height, frame, thick, rails } = F.door, half = WARD.opening / 2;
+  const bars = rails.map((y) => new THREE.BoxGeometry(WARD.opening, frame, thick).translate(0, y, 0));
+  const stiles = SIDES.map((side) => new THREE.BoxGeometry(frame, height, thick).translate(side * (half - frame / 2), height / 2, 0));
+  return mergeGeometries([...bars, ...stiles]);
 }
 
 export function buildHospitals(world: World) {
-  const group = new THREE.Group(), C = DESIGN;
-  const rooms = Array.from(world.hospitals.values(), (ward, idx) => ({
-    ...furnish(ward),
-    doorState: doorStateByTag(world.doors, `hospital:${idx}`),
-  }));
+  const group = new THREE.Group(), art = hospitalArt();
+  const wall = residenceMaterial({ roofs: [0xffffff], accents: [0xffffff] }), glass = interiorGlass(F.glass.tint, F.glass.opacity);
+  const metal = new THREE.MeshStandardMaterial({ color: F.tint.bronze, ...F.frame });
+  const lettering = new THREE.MeshStandardMaterial({ map: art, emissiveMap: art, emissive: 0xffffff, emissiveIntensity: F.print.day, roughness: F.print.roughness, transparent: true, depthWrite: false });
+  const front = draftFront(), panes = frontGlass(), frame = doorFrame(), leaf = new THREE.BoxGeometry(WARD.opening, F.door.height, F.door.glass).translate(0, F.door.height / 2, 0);
+  const furnish = (ward: Hospital, index: number) => {
+    const place = new THREE.Group(), shell = new THREE.Mesh(front, wall);
+    place.name = `${ward.name} Hospital`;
+    place.position.set(ward.x, 0, ward.z);
+    shell.name = `${ward.name} Hospital front`;
+    shell.castShadow = true;
+    shell.receiveShadow = true;
+    const signs = new THREE.Mesh(hospitalPrints([
+      ...hospitalCells().filter((cell) => cell === ward.name).map((cell): Print => ({ cell, at: [0, F.name.y, F.name.out], width: F.name.width })),
+      { cell: 'emergency', at: [0, (UNDER + TOP) / 2, WARD.canopyFront + F.emergency.out], width: F.emergency.width },
+    ]), lettering);
+    signs.name = `${ward.name} Hospital lettering`;
+    place.add(shell, new THREE.Mesh(panes, glass), signs);
+    const doors = SIDES.map((side) => {
+      const door = new THREE.Group();
+      door.add(new THREE.Mesh(leaf, glass), new THREE.Mesh(frame, metal));
+      door.position.set(side * WARD.opening / 2, WARD.floor, F.door.trackZ);
+      place.add(door);
+      return { side, door };
+    });
+    return { place, doors, ward, lastSlide: -1, doorState: doorStateByTag(world.doors, `hospital:${index}`) };
+  };
+  const rooms = Array.from(world.hospitals.values(), furnish);
   for (const room of rooms) {
-    group.add(room.group);
-    freezeStaticTransforms(room.group);
+    group.add(room.place);
+    freezeStaticTransforms(room.place);
   }
   return {
     group,
-    update(x: number, z: number, _time: number) {
+    update(x: number, z: number, night: number) {
+      lettering.emissiveIntensity = lerp(F.print.day, F.print.night, night);
       for (const room of rooms) {
-        const { ward } = room;
-        const distance = Math.hypot(ward.x - x, ward.z - z);
-        room.group.visible = distance < C.visible;
-        if (distance > C.close) continue;
+        const distance = Math.hypot(room.ward.x - x, room.ward.z - z);
+        room.place.visible = distance < F.visible;
+        if (distance > F.close) continue;
         const slide = smoothstep(0, 1, room.doorState?.open ?? 0);
-        if (slide !== room.lastSlide) {
-          room.lastSlide = slide;
-          for (const { side, door } of room.doors) {
-            door.position.set(side * (WARD.opening / 2 + slide * C.slide), 0, C.trackZ);
-            door.updateMatrix();
-            door.updateMatrixWorld(true);
-          }
+        if (slide === room.lastSlide) continue;
+        room.lastSlide = slide;
+        for (const { side, door } of room.doors) {
+          door.position.set(side * (WARD.opening / 2 + slide * F.door.slide), WARD.floor, F.door.trackZ);
+          door.updateMatrix();
+          door.updateMatrixWorld(true);
         }
       }
     },

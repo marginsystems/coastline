@@ -61,7 +61,7 @@ const FURNISH: Readonly<Record<StandaloneKind, (put: FittingPut, st: StandaloneI
   abandoned: furnishAbandoned,
 };
 
-function furnishedRoom(spot: { readonly x: number; readonly z: number; readonly yaw: number }, middle: number, furnish: (put: FittingPut) => void): BatchedRoom {
+export function furnishedRoom(spot: { readonly x: number; readonly z: number; readonly yaw: number }, middle: number, furnish: (put: FittingPut) => void): BatchedRoom {
   const cos = Math.cos(spot.yaw), sin = Math.sin(spot.yaw);
   return {
     cx: spot.x + middle * sin,
