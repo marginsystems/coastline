@@ -79,7 +79,7 @@ export async function buildOpenWorldVenueAsync(
   const sky = createNightSky(stage.scene, stage.renderer, initiallyActive, 'town');
   await step(0.32, 'Sculpting Terrain & Ranges…', 'Raising Santa Monica hills, beach & Pacific ocean');
   if (beforeSurfaces) await beforeSurfaces();
-  const ground = buildGround(world);
+  const ground = buildGround(world, stage.pacific);
   await maybeYield();
   const ranges = buildDistantRanges(sky.dome);
   await step(0.39, 'Growing Coastal Grass…', 'Seeding hillside wildflower meadows & roadside verges');

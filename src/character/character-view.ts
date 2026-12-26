@@ -61,6 +61,7 @@ export interface CharacterUpdateContext {
   readonly vehicle?: Vehicle;
   readonly passenger?: boolean;
   readonly steerAngle: number;
+  readonly shoreFloor?: number | undefined;
   readonly waterline?: number | undefined;
   readonly ground: GroundProbe | null;
   readonly obstacle?: ObstacleProbe | null;
@@ -166,7 +167,7 @@ export class CharacterRig {
     dressPlayer(this.model, seed, tintHex);
     this.surface = createCharacterSurface(this.model);
     this.roomFill = createRoomFill(this.model);
-    receiveBuildingSun(this.model);
+    receiveBuildingSun(this.model, true);
     poseOncePerTick(this.model);
     this.root.add(this.model);
     scene.add(this.root);
@@ -209,12 +210,13 @@ export class CharacterRig {
 
   update(ctx: CharacterUpdateContext): void {
     const { dt, simDt = dt, player, weapon, activeHeal, hammerActive, hammerSwing, ads, reloading, reloadProgress = 0, openingChest, consuming, steerAngle, ground, skipFootIk = false, useReportedMotion = false, culled = false } = ctx;
+    const groundY = ctx.shoreFloor ?? player.y;
     if (culled) {
       if (player.jumpEvent) player.jumpEvent = false;
       if (player.landSpeed > 0) player.landSpeed = 0;
       this.lastRootX = player.x;
       this.lastRootZ = player.z;
-      this.root.position.set(player.x, player.y, player.z);
+      this.root.position.set(player.x, groundY, player.z);
       if (!this.wasCulled) {
         this.wasCulled = true;
         this.root.visible = false;
@@ -271,7 +273,7 @@ export class CharacterRig {
     } else if (player.landSpeed > 0) player.landSpeed = 0;
     this.landTimer = Math.max(0, this.landTimer - dt);
     this.surface.update(mode.kind === 'driving' ? 0 : (ctx.wetness ?? 0), dt, snap);
-    this.roomFill.update(player.x, player.y, player.z, dt, snap);
+    this.roomFill.update(player.x, groundY, player.z, dt, snap);
 
     const useCarLocal = canUseCarLocalBoarding(mode, ctx.vehicle, Boolean(ctx.passenger), (n) => this.actions.has(n));
     let targetScale = 1;
@@ -287,7 +289,7 @@ export class CharacterRig {
     this.root.scale.setScalar(this.currentScale);
     const drivingVehicle = mode.kind === 'driving' && ctx.vehicle && ctx.vehicle.id === mode.vehicleId ? ctx.vehicle : undefined;
     if (drivingVehicle) seatPoseOnVehicle(drivingVehicle, Boolean(ctx.passenger), this.root.position, this.root.rotation);
-    else this.root.position.set(player.x, player.y, player.z);
+    else this.root.position.set(player.x, groundY, player.z);
 
     const exit = mode.kind === 'exiting-vehicle' && !useCarLocal && !skipFootIk && mode.progress > BOARDING.exitGroundedFrom ? mode : undefined;
     const standingUp = exit ? eased((exit.progress - BOARDING.exitGroundedFrom) / (1 - BOARDING.exitGroundedFrom)) : 0;
@@ -700,14 +702,14 @@ export class CharacterRig {
         gaitDriven,
         gaitContact,
         gaitSwing,
-        groundY: player.y,
+        groundY,
         forward: this.forwardVec,
         ground,
       });
     }
 
     for (const side of FOOT_SIDES) this.contactNow[side] = gaitDriven && gaitContact[side] && this.feet.locked(side);
-    if (lowPose && !skipFootIk) this.surfaceContact(this.root, ground, player.y, 'slide', dt);
+    if (lowPose && !skipFootIk) this.surfaceContact(this.root, ground, groundY, 'slide', dt);
     this.gunHold.setWeapon(gesture ? null : weapon, this.assets.weapons);
     this.gunHold.setHealItem(activeHeal, this.assets.items);
     const onPhone = !!ctx.phone && carry && !gesture && !reloading && legsLead;
@@ -730,12 +732,12 @@ export class CharacterRig {
     const support = player.ragdoll ?? (!player.alive && player.grounded ? 'death' : null);
     if (!lowPose) {
       const probe = !skipFootIk && (transfer || support || gesture) ? ground : null;
-      this.surfaceContact(this.root, probe, transfer && ctx.vehicle ? ctx.vehicle.air.y : player.y, support, dt);
+      this.surfaceContact(this.root, probe, transfer && ctx.vehicle ? ctx.vehicle.air.y : groundY, support, dt);
     }
     if (recovering || mode.kind === 'exiting-vehicle') this.feet.snapshot();
     const stepDown = !skipFootIk && (transfer || recovering || lowPose || !!support || !!gesture);
     this.shadows?.update(pose !== undefined, this.feet, this.bodyYaw, stepDown ? ground : null,
-      transfer && ctx.vehicle ? ctx.vehicle.air.y : player.y);
+      transfer && ctx.vehicle ? ctx.vehicle.air.y : groundY);
     if (player.alive && player.chute === 'open' && !this.parachute && !this.parachuteRequested && this.bones.chest) {
       this.parachuteRequested = true;
       const chest = this.bones.chest;

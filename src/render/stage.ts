@@ -1,3 +1,4 @@
+import { PacificReflection } from './pacific-reflection.ts';
 import { cacheViewLights } from './view-lights.ts';
 import { withSharedTransforms } from './shared-transforms.ts';
 import { reliefRenderer } from './relief.ts';
@@ -157,6 +158,7 @@ export interface Stage {
   readonly scene: THREE.Scene;
   readonly camera: THREE.PerspectiveCamera;
   readonly reflection: PlanarReflection;
+  readonly pacific: PacificReflection;
   resetShutter(): void;
   setLens(rush: number, boosting: boolean, forwardSpeed: number, vehicle: THREE.Matrix4, seconds: number): void;
   setLensDrops(amount: number): void;
@@ -295,6 +297,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
   let tier = FULL_QUALITY;
   const gl = renderer.getContext();
   const sampleCounts = 'getInternalformatParameter' in gl ? hdrSampleCounts(gl) : [];
+  const pacific = new PacificReflection();
   const reflection = new PlanarReflection(supportedSamples(tier.msaaSamples, sampleCounts));
   const steadyShadows = createSteadyShadows();
   const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType }));
@@ -447,6 +450,8 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
     setLensUniform('uAoIntensity', 0);
     syncAntialias(samples);
     reflection.invalidate();
+    if (tier.reflectionScale <= 0) pacific.target.setSize(1, 1);
+    pacific.invalidate();
     resize();
   }
 
@@ -458,6 +463,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
     scene,
     camera,
     reflection,
+    pacific,
     resetShutter() {
       shutter.reset();
       steadyView.reset();
@@ -761,6 +767,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
       withSharedTransforms(scene, () => {
         if (tier.reflectionScale > 0) {
           reflection.update(renderer, scene, camera, deltaSeconds, governor.activeLevel);
+          pacific.update(renderer, scene, camera, reflection.target, deltaSeconds);
         }
         air.update(camera, coastalSun, activeTier.coastalAirSteps);
         setLensUniform('uCoastGrade', renderer.toneMapping === THREE.AgXToneMapping ? 1 : 0);

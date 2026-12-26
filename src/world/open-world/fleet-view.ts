@@ -347,7 +347,7 @@ export async function loadFleetView(url: string, capacity: number, options: Flee
   group.add(boosts, ...lamps.meshes, shadows);
   if (!seeThrough) {
     reflectStreet(group);
-    receiveBuildingSun(group);
+    receiveBuildingSun(group, true);
   }
   await options.prepare?.(group).catch((error: unknown) => console.error(error));
 

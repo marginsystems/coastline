@@ -1,3 +1,6 @@
+import { pierLights, pierReceiver } from '../../render/pier-lights.ts';
+import { PACIFIC_LAYER, PacificReflection } from '../../render/pacific-reflection.ts';
+import { SurfContact } from '../surf-contact.ts';
 import { contourScene } from '../../render/contour.ts';
 import { aroundTown, terrainSpan } from './terrain-span.ts';
 import * as THREE from 'three';
@@ -12,7 +15,7 @@ import { MALIBU } from '../../../sim/world/malibu.ts';
 import { parkWalks } from './park-walks.ts';
 import { buildHospitals } from './hospitals.ts';
 import type { BuildingSolid } from '../../../sim/world/storefront.ts';
-import { onAnyRoad } from '../../../sim/world/roads.ts';
+import { onAnyRoad, roadPointAt } from '../../../sim/world/roads.ts';
 import { townBridge, townCrossings } from '../../../sim/world/town.ts';
 import { townWeather, type TownWeather } from '../../../sim/world/town-weather.ts';
 import { windowOccupancyGlow } from '../../../sim/world/world-clock.ts';
@@ -21,7 +24,7 @@ import { createNightSky } from '../../render/night-sky.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { instanceViews } from './instance-views.ts';
 import type { Stage } from '../../render/stage.ts';
-import { oceanSurface } from '../ocean.ts';
+import { oceanSurface, swellAt } from '../ocean.ts';
 import { seededRandom } from '../random.ts';
 import { matteGround } from '../ground-shine.ts';
 import { surfaceMaps } from '../surfaces.ts';
@@ -75,7 +78,7 @@ import { buildPavementWear } from './town-pavement.ts';
 import { buildHydrants, buildLooseModels, buildStreetBuildings } from './street-props.ts';
 import { buildRedCurbs } from './red-curbs.ts';
 import { buildTownStreets } from './town-streets.ts';
-import { buildRoads } from './road-surfaces.ts';
+import { buildRoads, ROAD_SURFACES } from './road-surfaces.ts';
 import { onGround } from '../ground-layers.ts';
 import { surfaceHeights } from '../ground-overlap.ts';
 import { freezeStaticTransforms } from '../../three-kit/freeze-static.ts';
@@ -91,7 +94,7 @@ import {
 
 export { buildLamps, buildRails, buildRamps, OPEN_WORLD_LOOK, railRuns, rampGuideStrips, type RampGuideStrip };
 
-export function buildGround(world: World): { group: THREE.Group; overlays: readonly THREE.Object3D[]; sandHeight: (x: number, z: number) => number } {
+export function buildGround(world: World, pacific = new PacificReflection()): { clock: THREE.IUniform<number>; rain: THREE.IUniform<number>; surf: SurfContact; group: THREE.Group; overlays: readonly THREE.Object3D[]; sandHeight: (x: number, z: number) => number } {
   const look = OPEN_WORLD_LOOK;
   const group = new THREE.Group();
   const { minX, maxX } = world.map.bounds;
@@ -145,14 +148,26 @@ export function buildGround(world: World): { group: THREE.Group; overlays: reado
   sand.name = 'Malibu beach sand';
   sand.receiveShadow = true;
   sand.layers.set(UNREFLECTED_LAYER);
-  const sea = oceanSurface(look.seaSize, look.seaLevel, nearestShore + look.seaSize / 2 - 20, coast);
+  sand.layers.enable(PACIFIC_LAYER);
+  pierReceiver(sand.material);
+  const clock = { value: 0 }, rain = { value: 0 };
+  const surf = new SurfContact((x, z, offshore) => swellAt(x, z, offshore, clock.value));
+  pacific.setCoast(look.seaLevel, coast);
+  const pier = world.roads.find(road => road.kind === 'pier');
+  const sea = oceanSurface(look.seaSize, look.seaLevel, nearestShore + look.seaSize / 2 - 20, coast, {
+    pacific, clock, rain, surf, sand: sand.material.map, tileMetres: look.sandTileMetres,
+    pier: pier && {
+      origin: roadPointAt(pier, 0), length: pier.length, halfWidth: pier.halfWidth,
+      pitch: ROAD_SURFACES.pilingEveryMetres, inset: ROAD_SURFACES.pilingInset,
+    },
+  });
   const sandHeight = surfaceHeights(sandGeometry, (x, z) => sandSurfaceHeight(world, x, z));
   const kelp = buildKelpWrack(world, sandHeight);
   const lots = buildCityLots(world.cityLots);
   const drifts = buildSandDrifts(world, look);
   group.add(grass, sand, drifts, sea, kelp, lots.group, ...parkWalks(world.trails));
   if (hasCourt(world)) group.add(gardenTrail());
-  return { group, overlays: [drifts, kelp, ...lots.overlays], sandHeight };
+  return { clock, rain, surf, group, overlays: [drifts, kelp, ...lots.overlays], sandHeight };
 }
 
 interface Backdrop {
@@ -243,6 +258,7 @@ function assembleHills(
   hills.receiveShadow = true;
   hills.castShadow = false;
   hills.layers.set(UNREFLECTED_LAYER);
+  hills.layers.enable(PACIFIC_LAYER);
   const forest = hillTrees(world, spots, townTrees, assets);
   group.add(hills, forest.group, buildHillBrush([...shrubs, ...planOpenBrush(world)]));
   if (sandDunes.length) {
@@ -253,6 +269,7 @@ function assembleHills(
     sandRises.name = 'Malibu sand rises';
     sandRises.receiveShadow = true;
     sandRises.layers.set(UNREFLECTED_LAYER);
+    sandRises.layers.enable(PACIFIC_LAYER);
     group.add(sandRises);
   }
   return { group, foliage: forest.foliage, update: forest.update };
@@ -336,6 +353,7 @@ export async function buildHillsAsync(
 export { lampClearsCrossings } from '../../../sim/world/town-fixtures.ts';
 
 export interface OpenWorldVenue {
+  readonly surf: SurfContact;
   readonly venue: Venue;
   readonly world: World;
   readonly activity: TownActivity;
@@ -411,6 +429,7 @@ export function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWor
   const hospitals = buildHospitals(world), residences = buildResidences(world), interiors = buildAccessibleInteriors(world);
   const parks = buildYardLife(world.parkGrounds, [], [], 'Park');
   ground.group.add(...parks.ground);
+  const lanterns = pierLights(world);
   const neon = buildNeonStreet(planShopStreet(world).units), gutters = createGutterLife(streetRealism.plan.drains), drains = buildStormDrains(streetRealism.plan.drains, roads.road.wetness);
   const wells = buildTreeWells(streetRealism.plan.treeWells, roads.road.wetness);
   group.add(hospitals.group, gutters.group, drains, wells, neon.group, residences.group, interiors.group, parks.pieces);
@@ -480,6 +499,7 @@ export function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWor
       streets.detail(view.x, view.z, detailReach);
       storefronts.update(view.x, view.z, detailReach, elapsed);
       beachfront.update();
+      lanterns.update(1 - lightingDay);
       fallenLogs.update();
       hydrants.update();
       looseModels.update();
@@ -493,12 +513,13 @@ export function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWor
       return streets.shelter(view.x, view.y ?? 0, view.z);
     },
     dispose() {
-      views.dispose(); neon.dispose(); disposeNeonBounce(); roads.resetRibbons(); gutters.dispose();
+      stage.pacific.dispose();
+      views.dispose(); lanterns.dispose(); neon.dispose(); disposeNeonBounce(); roads.resetRibbons(); gutters.dispose();
       grass.dispose(); coastLife.dispose(); shrubs.dispose(); planters.dispose(); surfRacks.dispose(); beachProps.dispose(); interiors.dispose();
     },
   };
   return {
-    venue, world, activity,
+    venue, world, activity, surf: ground.surf,
     visitorKeyOffset: 0,
     setParkedCarFilter: (predicate) => residences.setParkedCarFilter(predicate),
     refreshParkedCars: (x, z) => residences.refreshParkedCars(x, z),
@@ -511,6 +532,7 @@ export function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWor
     gullCall: (seconds, x, z, rightX, rightZ) => coastLife.gullCall(seconds, x, z, rightX, rightZ, atmosphere.rain),
     weather(seconds, forcedRain, sunset = 0, night = 0, minuteOfDay?: number, isWeekday = true) {
       elapsed = seconds;
+      ground.clock.value = seconds;
       townWeather(seconds, atmosphere, minuteOfDay);
       if (minuteOfDay === undefined) atmosphere.day *= 1 - Math.max(0, Math.min(1, night));
       if (forcedRain !== null) {
@@ -519,6 +541,7 @@ export function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWor
       }
       const sunsetMix = Math.max(0, Math.min(1, sunset));
       lightingDay = atmosphere.day * (1 - sunsetMix * (minuteOfDay !== undefined ? 0.35 : 0.66));
+      ground.rain.value = atmosphere.rain;
       sky.setTownWeather(atmosphere, sunsetMix);
       streets.update(seconds);
       lamps.update(lightingDay, seconds, atmosphere.rain);
@@ -557,7 +580,7 @@ export function buildOpenWorldVenue(info: VenueInfo, stage: Stage, initiallyActi
   const rails = buildRails(world);
   const buildings = buildTownBuildings(world);
   const storefronts = buildStorefronts(world.storefronts);
-  const ground = buildGround(world);
+  const ground = buildGround(world, stage.pacific);
   const beachfront = buildBeachfront(world, ground.sandHeight);
   const streets = buildTownStreets(world, crossings, townBridge(world), roads.road);
   const lamps = buildLamps(world);

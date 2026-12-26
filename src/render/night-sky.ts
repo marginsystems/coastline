@@ -110,7 +110,7 @@ export interface NightSky extends Sky {
 const SKY_VERTEX = `varying vec3 vDirection;
 void main(){
   vDirection = position;
-  vec4 clip = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  vec4 clip = projectionMatrix * vec4(mat3(modelViewMatrix) * position, 1.0);
   gl_Position = clip.xyww;
 }`;
 

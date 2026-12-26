@@ -127,6 +127,36 @@ async function malibuGround(): Promise<THREE.Group> {
   return group;
 }
 
+test('Pacific water uses the beach texture and pier dimensions while the mirror excludes its own surface', async () => {
+  const { PACIFIC_LAYER } = await import('../../render/pacific-reflection.ts');
+  const { REFLECTED_LAYER, UNREFLECTED_LAYER } = await import('../../render/reflection.ts');
+  const { OPEN_WORLD_LOOK } = await import('./venue-structures.ts');
+  const { ROAD_SURFACES } = await import('./road-surfaces.ts');
+  const ground = await sharedGround();
+  const sea = ground.getObjectByName('Pacific water to the horizon');
+  const beach = ground.getObjectByName('Malibu beach sand');
+  const timber = ground.getObjectByName('Malibu pier pilings');
+  assert.ok(sea instanceof THREE.Mesh && sea.material instanceof THREE.MeshPhysicalMaterial);
+  assert.ok(beach instanceof THREE.Mesh && beach.material instanceof THREE.MeshPhysicalMaterial);
+  assert.ok(timber instanceof THREE.Mesh && timber.castShadow);
+  assert.ok(sea.receiveShadow && sea.material.depthWrite && sea.renderOrder > beach.renderOrder);
+  assert.equal(sea.material.blending, THREE.CustomBlending);
+  assert.ok(sea.layers.isEnabled(UNREFLECTED_LAYER));
+  assert.ok(!sea.layers.isEnabled(PACIFIC_LAYER) && !sea.layers.isEnabled(REFLECTED_LAYER));
+  for (const object of [beach, timber]) {
+    assert.ok(object.layers.isEnabled(PACIFIC_LAYER) && !object.layers.isEnabled(REFLECTED_LAYER));
+  }
+  const { vertexShader, fragmentShader } = THREE.ShaderLib.physical;
+  const uniforms: Record<string, THREE.IUniform> = {};
+  sea.material.onBeforeCompile({ uniforms, vertexShader, fragmentShader } as unknown as THREE.WebGLProgramParametersWithUniforms, {} as THREE.WebGLRenderer);
+  assert.ok(beach.material.map);
+  assert.equal(uniforms.uSeaBed?.value, beach.material.map);
+  assert.equal(uniforms.uBedScale?.value, 1 / OPEN_WORLD_LOOK.sandTileMetres);
+  assert.equal(uniforms.uPierSpan?.value.z, ROAD_SURFACES.pilingEveryMetres);
+  assert.equal(uniforms.uPierSpan?.value.w, ROAD_SURFACES.pilingInset);
+  assert.equal(uniforms.uPacificStrength?.value, 0);
+});
+
 test('no two Malibu ground surfaces fight for depth', async () => {
   const { groundOverlaps, layerMismatches, scanGround, summarizeOverlaps } = await import('../ground-overlap.ts');
   const ground = await sharedGround();

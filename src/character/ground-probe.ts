@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { BUILD_GRID, rampPieceSurfaceY, type BuildState } from '../../sim/building.ts';
+import type { PlayerState } from '../../sim/player.ts';
+import { sandSurfaceHeight, shoreAt, WORLD } from '../../sim/world/world.ts';
 import { onAnyRoad } from '../../sim/world/roads.ts';
 import { shopPavingHeight } from '../../sim/world/shopfronts.ts';
 import { curbHeightAt } from '../../sim/world/street-edge.ts';
@@ -8,6 +10,7 @@ import { WORLD_PHYS, type World } from '../../sim/world.ts';
 import type { GroundProbe } from './foot-plant.ts';
 
 const SURFACE = {
+  wetSand: 6, wading: 4, groundTolerance: 0.015,
   depth: 1.4, pavementTolerance: 0.006, paintHeight: 0.012, roadBed: -0.08,
   nearDistance: 60, cullKeepDistance: 60, cullHeight: 1.0, cullRadius: 3.8,
   shadowCaster: 1.95, shadowMargin: 0.9,
@@ -60,6 +63,21 @@ export function createRigVisibility(): RigVisibility {
   };
 }
 
+function strand(world: World, x: number, z: number, support: number): number | undefined {
+  if (support > SURFACE.groundTolerance || support < -WORLD.waterDepth - SURFACE.groundTolerance) return;
+  const offshore = z - shoreAt(world.malibu.map, x);
+  if (offshore < -SURFACE.wetSand || offshore > SURFACE.wading || onAnyRoad(world.malibu.index, x, z)) return;
+  if (offshore <= 0) return sandSurfaceHeight(world.malibu, x, z);
+  return THREE.MathUtils.lerp(WORLD_PHYS.seaLevel, -WORLD.waterDepth, offshore / SURFACE.wading);
+}
+
+export function shoreFooting(world: World, player: PlayerState): number | undefined {
+  if (player.mode.kind !== 'on-foot' || !player.alive || player.platform
+      || player.ragdoll || player.mantle || player.recovery || player.chute !== 'none') return;
+  if (player.swimming) return WORLD_PHYS.seaLevel - WORLD.waterDepth;
+  return player.grounded ? strand(world, player.x, player.z, player.y) : undefined;
+}
+
 export function groundProbeFor(world: World, builds?: BuildState): GroundProbe {
   return (x, y, z) => {
     const hit = world.groundBelow(x, y, z, SURFACE.depth);
@@ -73,6 +91,8 @@ export function groundProbeFor(world: World, builds?: BuildState): GroundProbe {
       }
     }
     if (hit === null || hit > WORLD_PHYS.sidewalkCurbHeight + SURFACE.pavementTolerance) return hit;
+    const beach = strand(world, x, z, hit);
+    if (beach !== undefined) return beach;
     const curb = curbHeightAt(world.malibu, x, z);
     const sidewalkBox = Math.abs(hit - WORLD_PHYS.sidewalkCurbHeight) < SURFACE.pavementTolerance;
     if (curb > 0 && sidewalkBox) return curb;

@@ -3,6 +3,7 @@ import { groundOffset } from './ground-layers.ts';
 import * as THREE from 'three';
 import { finiteRgb } from '../render/lens-pass.ts';
 import type { PlanarReflection } from '../render/reflection.ts';
+import { PUDDLE_RIPPLES_GLSL, RAIN_HASH_GLSL } from './rain-ripples.ts';
 import { ROAD_WAVES, RoadWaves } from './road-waves.ts';
 import { standingWater } from './road-water.ts';
 import { surfaceMaps } from './surfaces.ts';
@@ -100,7 +101,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${TAR_SNAKES.colour.map(glsl).join
 }
 `;
 
-const ROAD_NOISE = `float roadHash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+const ROAD_NOISE = `${RAIN_HASH_GLSL}
 float roadNoise(vec2 p){
   vec2 cell = floor(p), f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
@@ -164,28 +165,7 @@ vec2 waterProjection(vec3 viewDir, vec2 slope) {
   vec2 offset = (b.xy / max(b.w, 0.05) - a.xy / max(a.w, 0.05)) * ${ROAD.reflectionTravel};
   return offset * inversesqrt(1.0 + dot(offset, offset) / ${ROAD.maxRipple ** 2});
 }
-vec2 puddleRipples(vec2 pos, float time, float detail) {
-  if (detail <= 0.01) return vec2(0.0);
-  vec2 offset = vec2(0.0);
-  for (int i = 0; i < 2; i++) {
-    float fi = float(i);
-    vec2 p = pos * mix(1.85, 3.15, fi) + vec2(fi * 17.3, fi * 9.7);
-    vec2 cell = floor(p);
-    vec2 f = fract(p);
-    float h1 = roadHash(cell + fi * 31.0);
-    float h2 = roadHash(cell * 1.7 + vec2(7.3, 19.1) + fi * 13.0);
-    float cycle = time * mix(1.02, 1.37, h1) + h2;
-    float life = fract(cycle);
-    vec2 center = 0.21 + 0.58 * fract(vec2(h1, h2) + floor(cycle) * vec2(0.61803, 0.41421));
-    vec2 delta = f - center;
-    float d = length(delta);
-    float radius = life * 0.46;
-    float ring = sin((d - radius) * 44.0) * exp(-abs(d - radius) * 18.0) * (1.0 - life) * smoothstep(0.0, 0.08, life) * (1.0 - smoothstep(0.32, 0.48, d));
-    float fadeEdge = smoothstep(0.0, 0.09, min(min(f.x, f.y), min(1.0 - f.x, 1.0 - f.y)));
-    offset += delta * inversesqrt(dot(delta, delta) + 0.0004) * ring * fadeEdge;
-  }
-  return offset * detail;
-}`;
+${PUDDLE_RIPPLES_GLSL}`;
 
 const asphalt = (localLanes: boolean): string => `vec2 roadMetres = vMapUv * ${(localLanes ? ROAD.scannedTileMetres : ROAD.tileMetres).toFixed(1)};
 float acrossRoad = abs(roadMetres.x);

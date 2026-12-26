@@ -1,3 +1,5 @@
+import { pierReceiver } from '../../render/pier-lights.ts';
+import { PACIFIC_LAYER } from '../../render/pacific-reflection.ts';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { pierDeckMaterial } from './pier-deck.ts';
@@ -200,7 +202,7 @@ function finalizeRoadSurfaces(world: World, surface: ReturnType<typeof createRoa
   overlays.push(...lines, ...yellowLines);
   const sidewalks = buildSectorMeshes(mergeGeometries(walks), streetConcrete(false, surface.wetness), 'Malibu sidewalks and garage aprons', 'pavement', 'probe-skip');
   const wood = new THREE.MeshStandardMaterial({ map: tiledTexture(surfaceUrl('bark', 'diff'), true, 1, 1), normalMap: tiledTexture(surfaceUrl('bark', 'nor_gl'), false, 1, 1), color: look.pierTint, roughness: look.pierRoughness });
-  const pierDeck = onGround(new THREE.Mesh(mergeGeometries(deck), pierDeckMaterial()), 'pavement');
+  const pierDeck = onGround(new THREE.Mesh(mergeGeometries(deck), pierReceiver(pierDeckMaterial())), 'pavement');
   pierDeck.name = 'Malibu pier deck';
   pierDeck.receiveShadow = true;
   const curbFaces = buildSectorMeshes(mergeGeometries(curbs), streetConcrete(true, surface.wetness), 'Malibu rolled concrete curbs', 'pavement', 'probe-skip');
@@ -252,9 +254,12 @@ function finalizeRoadSurfaces(world: World, surface: ReturnType<typeof createRoa
       }
     }
     if (pilings.length > 0) {
-      const piling = new THREE.Mesh(mergeGeometries(pilings), wood);
+      const piling = new THREE.Mesh(mergeGeometries(pilings), pierReceiver(wood));
       piling.name = 'Malibu pier pilings';
+      piling.castShadow = true;
+      piling.receiveShadow = true;
       piling.layers.set(UNREFLECTED_LAYER);
+      piling.layers.enable(PACIFIC_LAYER);
       group.add(piling);
     }
   }

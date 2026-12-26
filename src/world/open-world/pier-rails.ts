@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { LooseProp } from '../../../sim/world/loose-props.ts';
+import { pierReceiver } from '../../render/pier-lights.ts';
 import { PIER } from '../../../sim/world/pier.ts';
 import { rigidFixture } from './instance-views.ts';
 import type { propInstances } from './prop-instances.ts';
@@ -53,7 +54,7 @@ export function buildPierRails(bays: readonly LooseProp[], moving: ReturnType<ty
     if (i % 3 === 0) part(trim, f.reflector, 0, 0.902, 0, PIER.post + 0.004, 0.044, 0.066);
   });
   const layer = (name: string, geo: THREE.BufferGeometry, mat: THREE.Material, parts: Part[]) => {
-    const mesh = new THREE.InstancedMesh(geo, mat, parts.length);
+    const mesh = new THREE.InstancedMesh(geo, pierReceiver(mat), parts.length);
     mesh.name = name;
     mesh.receiveShadow = true;
     mesh.castShadow = parts === wood || parts === standards;
@@ -71,7 +72,8 @@ export function buildPierRails(bays: readonly LooseProp[], moving: ReturnType<ty
   layer('Post shoes, caps and lamp cages', new THREE.BoxGeometry(), metal, trim);
   layer('Pier carriage bolts', new THREE.CylinderGeometry(0.016, 0.016, PIER.post + 0.012, 6).rotateZ(Math.PI / 2), metal, pins);
   layer('Pier lamp standards', lantern, metal, standards);
-  layer('Pier lamp glass', new THREE.SphereGeometry(f.globe, 16, 10),
-    new THREE.MeshStandardMaterial({ emissive: f.light, emissiveIntensity: 1.3, roughness: 0.28 }), lights);
+  const glass = new THREE.MeshStandardMaterial({ roughness: 0.28 });
+  glass.defines = { ...glass.defines, PIER_GLOBE: '' };
+  layer('Pier lamp glass', new THREE.SphereGeometry(f.globe, 16, 10), glass, lights);
   return group;
 }

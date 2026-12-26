@@ -2,11 +2,13 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
 import { createWorld, malibuGroundAt, WORLD_PHYS } from '../../sim/world.ts';
+import { createPlayerState } from '../../sim/player.ts';
+import { shoreAt, sandSurfaceHeight } from '../../sim/world/world.ts';
 import { roadSample } from '../../sim/world/roads.ts';
 import { SHOPFRONT, shopPavingHeight } from '../../sim/world/shopfronts.ts';
 import { curbHeightAt, streetEdgeCuts } from '../../sim/world/street-edge.ts';
 import { clearGrass } from '../world/open-world/grass-verge.ts';
-import { createRigVisibility, groundProbeFor } from './ground-probe.ts';
+import { createRigVisibility, groundProbeFor, shoreFooting } from './ground-probe.ts';
 
 test('a missing sidewalk box and an over-high crossing box both resolve to the rendered street profile', () => {
   const world = createWorld();
@@ -39,6 +41,27 @@ test('the collision mesh beneath Main Street does not bury the soles or the boot
     const y = probe(x, 0.55, 217.69);
     assert.ok(y !== null && y >= 0 && y <= 0.012);
   }
+});
+
+test('a flat support ray leaves feet on the visible shore, without moving the controller or the pier', () => {
+  const world = createWorld();
+  const probe = groundProbeFor({ ...world, groundBelow: () => -0.03 });
+  const x = 149, shore = shoreAt(world.malibu.map, x);
+  const player = createPlayerState(x, -0.026, shore - 3);
+  player.grounded = true;
+  for (const [offset, expected] of [[-3, sandSurfaceHeight(world.malibu, x, shore - 3)], [0, -0.32], [2, -0.435], [4, -0.55]] as const) {
+    player.z = shore + offset;
+    const y = shoreFooting(world, player);
+    assert.ok(y !== undefined && Math.abs(y - expected) < 1e-6);
+    assert.equal(probe(x, 0.6, player.z), y);
+    assert.equal(player.y, -0.026);
+  }
+  assert.equal(shoreFooting(world, { ...player, grounded: false }), undefined);
+  assert.equal(shoreFooting(world, { ...player, grounded: false, swimming: true }), WORLD_PHYS.seaLevel - 0.55);
+  assert.equal(shoreFooting(world, { ...player, y: 0.25 }), undefined);
+  assert.equal(shoreFooting(world, { ...player, z: shore - 7 }), undefined);
+  assert.equal(shoreFooting(world, { ...player, x: 700, z: shoreAt(world.malibu.map, 700) + 1 }), undefined);
+  assert.equal(probe(700, 0.6, shoreAt(world.malibu.map, 700) + 1), -0.03);
 });
 
 test('rig visibility keeps nearby and in-frustum rigs active while culling distant off-screen rigs', () => {

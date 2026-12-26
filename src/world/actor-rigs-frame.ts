@@ -16,7 +16,7 @@ import { VEHICLES, type VehicleKind } from '../../sim/world/vehicle-contact.ts';
 import type { ActorFrameTracker } from '../character/actor-frame.ts';
 import type { CharacterRigPool } from '../character/character-view.ts';
 import type { GroundProbe } from '../character/foot-plant.ts';
-import { distantRig, type RigVisibility } from '../character/ground-probe.ts';
+import { distantRig, shoreFooting, type RigVisibility } from '../character/ground-probe.ts';
 import type { ObstacleProbe } from '../character/ragdoll-physics.ts';
 import type { OfferExhaust } from '../fx/near-exhaust.ts';
 import type { RemoteActorView } from '../net-session.ts';
@@ -153,7 +153,7 @@ export function updateActorRigs(args: ActorRigsUpdateArgs): void {
     return ambientWetness * (1 - Math.max(0, Math.min(1, s)));
   };
   const surface = (p: PlayerState) => p.swimming
-    ? WORLD_PHYS.seaLevel + swellAt(p.x, p.z, p.z - shoreAt(world.malibu.map, p.x))
+    ? WORLD_PHYS.seaLevel + swellAt(p.x, p.z, p.z - shoreAt(world.malibu.map, p.x), args.elapsed)
     : undefined;
   const heroRigVehicle: Vehicle | undefined = args.heroVeh && args.heroPose
     ? {
@@ -174,7 +174,8 @@ export function updateActorRigs(args: ActorRigsUpdateArgs): void {
       alpha,
       simPlayer: h.player,
       player: shownPlayer,
-      waterline: surface(h.player),
+      waterline: surface(shownPlayer),
+      shoreFloor: shoreFooting(world, shownPlayer),
       weapon: h.id === 1 && args.phoneOpen ? null : activeWeapon(h.inv)?.id ?? null,
       phone: h.id === 1 && args.phoneOpen,
       activeHeal: h.inv.using ? h.inv.using.heal : null,
@@ -215,7 +216,8 @@ export function updateActorRigs(args: ActorRigsUpdateArgs): void {
       alpha,
       simPlayer: b.player,
       player: shownBot,
-      waterline: surface(b.player),
+      waterline: surface(shownBot),
+      shoreFloor: shoreFooting(world, shownBot),
       weapon: isBotHostile(b, args.sim.mode === 'freeroam') ? (activeWeapon(b.inv)?.id ?? null) : null,
       activeHeal: null,
       hammerActive: false,
@@ -242,6 +244,7 @@ export function updateActorRigs(args: ActorRigsUpdateArgs): void {
       dt: args.dt,
       player: remote.player,
       waterline: surface(remote.player),
+      shoreFloor: shoreFooting(world, remote.player),
       weapon: remote.weapon,
       activeHeal: null,
       hammerActive: remote.hammerActive,

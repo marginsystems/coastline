@@ -131,14 +131,14 @@ async function boot(): Promise<void> {
   const wrecks = createVehicleWreckFx(stage.scene);
   carVisual.setCoastFallback?.(true);
   carVisual.setPaint?.(initialPaint);
-  for (const group of [carVisual.root, parkedFleet?.group]) if (group) receiveBuildingSun(group);
+  for (const group of [carVisual.root, parkedFleet?.group]) if (group) receiveBuildingSun(group, true);
   stage.scene.add(fx.group, throwableFx.group, remoteCosmeticsFx.group, carVisual.root);
   const compileNextFrame = async (root: THREE.Object3D): Promise<void> => {
     await progress.yieldFrame();
     await stage.compile(root);
   };
-  const heroCar = createHeroCarManager({ scene: stage.scene, initialCoupe: carVisual, initialId: bootVehicle.id, initialPaint, onPrepareRoot: receiveBuildingSun, compile: compileNextFrame });
-  const remoteVehicles = createRemoteVehicleFleet({ scene: stage.scene, onPrepareRoot: receiveBuildingSun, compile: compileNextFrame });
+  const heroCar = createHeroCarManager({ scene: stage.scene, initialCoupe: carVisual, initialId: bootVehicle.id, initialPaint, onPrepareRoot: root => receiveBuildingSun(root, true), compile: compileNextFrame });
+  const remoteVehicles = createRemoteVehicleFleet({ scene: stage.scene, onPrepareRoot: root => receiveBuildingSun(root, true), compile: compileNextFrame });
   if (parkedFleet) stage.scene.add(parkedFleet.group);
   const vehicleProbe = new VehicleProbe(stage.renderer, stage.scene, venue.group, venue.sky.dome, new THREE.PMREMGenerator(stage.renderer));
   progress.setTarget(BOOT_MILESTONES.physics, 'Starting traffic', 'Setting up driving physics');
@@ -418,7 +418,7 @@ async function boot(): Promise<void> {
     for (const uniformed of [false, true]) {
       const model = rigPool.assets.instance(resources);
       createCharacterSurface(model);
-      receiveBuildingSun(model);
+      receiveBuildingSun(model, true);
       if (uniformed) applyPatrolUniform(model);
       samples.add(model);
     }

@@ -1,3 +1,4 @@
+import { PACIFIC_LAYER } from '../../render/pacific-reflection.ts';
 import * as THREE from 'three';
 import { modelLoader } from '../model-loader.ts';
 import { receiveBuildingSun } from '../../render/building-sun.ts';
@@ -129,6 +130,7 @@ export function buildMalibuBeachProps(world: World) {
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       mesh.layers.set(UNREFLECTED_LAYER);
+      mesh.layers.enable(PACIFIC_LAYER);
       mesh.count = 0;
       mesh.visible = false;
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -138,6 +140,7 @@ export function buildMalibuBeachProps(world: World) {
     signs = guardPaint(spots);
     for (const mesh of signs.meshes) {
       mesh.layers.set(UNREFLECTED_LAYER);
+      mesh.layers.enable(PACIFIC_LAYER);
       group.add(mesh);
     }
     receiveBuildingSun(group);

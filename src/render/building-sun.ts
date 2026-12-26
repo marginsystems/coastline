@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { PIER_LIGHT_FRAGMENT, PIER_LIGHT_SHADER, pierLightUniforms, receivesPierLight } from './pier-lights.ts';
 import { neonBounceUniforms } from './neon-bounce.ts';
 import { NEON_BOUNCE_FRAGMENT, NEON_BOUNCE_SHADER } from './neon-bounce-shader.ts';
 import { STREET_BOUNCE, streetLight } from './street-light.ts';
@@ -97,7 +98,7 @@ interface BuildingSunAtlas {
   readonly pages: readonly (readonly [x: number, y: number, pixelX: number, pixelY: number, depthOrigin: number])[];
 }
 
-const standardMaterials = new WeakSet<THREE.Material>();
+const standardMaterials = new WeakMap<THREE.Material, { pier: boolean }>();
 const uBuildingSunPages = { value: null as THREE.DataTexture | null };
 const uBuildingSunDepth = { value: null as THREE.DataTexture | null };
 const uBuildingSunGrid = { value: new THREE.Vector4() };
@@ -124,14 +125,24 @@ function buildingSunLights(): string {
   return `${source.slice(0, start)}${directional}${source.slice(end)}`;
 }
 
-function applyBuildingSun(material: THREE.MeshStandardMaterial): void {
-  if (standardMaterials.has(material)) return;
-  standardMaterials.add(material);
+function applyBuildingSun(material: THREE.MeshStandardMaterial, pier: boolean): void {
+  const current = standardMaterials.get(material);
+  if (current) {
+    if (pier && !current.pier) {
+      current.pier = true;
+      material.needsUpdate = true;
+    }
+    return;
+  }
+  const lighting = { pier };
+  standardMaterials.set(material, lighting);
   const previous = material.onBeforeCompile;
   const programKey = material.customProgramCacheKey();
-  material.customProgramCacheKey = () => `${programKey}|building-sun`;
+  material.customProgramCacheKey = () => `${programKey}|building-sun${lighting.pier ? '|pier' : ''}`;
   material.onBeforeCompile = (shader, renderer) => {
     previous.call(material, shader, renderer);
+    const { pier } = lighting;
+    if (pier) Object.assign(shader.uniforms, pierLightUniforms);
     Object.assign(shader.uniforms, buildingSunUniforms, streetLight, neonBounceUniforms, streetProbeUniforms);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vBuildingSunWorld;')
@@ -145,19 +156,19 @@ function applyBuildingSun(material: THREE.MeshStandardMaterial): void {
         #endif
         vBuildingSunWorld = (modelMatrix * buildingSunPoint).xyz;`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vBuildingSunWorld;\n${BUILDING_SUN_SHADER}\n${STREET_PROBE_SHADER}\n${NEON_BOUNCE_SHADER}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vBuildingSunWorld;\n${BUILDING_SUN_SHADER}\n${STREET_PROBE_SHADER}\n${NEON_BOUNCE_SHADER}\n${pier ? PIER_LIGHT_SHADER : ''}`)
       .replace('#include <lights_fragment_begin>', 'float streetContact = 0.0;\nvec3 streetNormal = inverseTransformDirection(nonPerturbedNormal, viewMatrix);\n' + buildingSunLights())
-      .replace('#include <aomap_fragment>', `${STREET_BOUNCE}\n${NEON_BOUNCE_FRAGMENT}`);
+      .replace('#include <aomap_fragment>', `${STREET_BOUNCE}\n${NEON_BOUNCE_FRAGMENT}\n${pier ? PIER_LIGHT_FRAGMENT : ''}`);
   };
   material.needsUpdate = true;
 }
 
-export function receiveBuildingSun(group: THREE.Object3D): void {
+export function receiveBuildingSun(group: THREE.Object3D, visitsPier = false): void {
   group.traverse((object) => {
     if (!(object instanceof THREE.Mesh)) return;
     for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
       if (material instanceof THREE.MeshStandardMaterial && !material.userData.skipBuildingSun) {
-        applyBuildingSun(material);
+        applyBuildingSun(material, visitsPier || receivesPierLight(material));
       }
     }
   });

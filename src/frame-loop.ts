@@ -573,7 +573,8 @@ export function createFrameLoop(deps: FrameLoopDeps): () => void {
     }, groundProbe, sim.world.phys);
     const gull = openWorld.gullCall(state.elapsed, focusX, focusZ, axes[0] ?? 1, axes[2] ?? 0);
     if (gull) audio.play('coastal-gulls', gull.volume, gull.rate, gull.pan);
-    coastalAmbience.update({ x: focusX, y: focusY, z: focusZ, shoreZ: shoreAt(sim.world.malibu.map, focusX), shelter, driving: isDriving, elapsed: state.elapsed, rightX: axes[0] ?? 1, rightZ: axes[2] ?? 0 });
+    const shoreZ = shoreAt(sim.world.malibu.map, focusX);
+    coastalAmbience.update({ x: focusX, y: focusY, z: focusZ, shoreZ, shelter, driving: isDriving, elapsed: state.elapsed, rightX: axes[0] ?? 1, rightZ: axes[2] ?? 0 });
     carFx.update(dt, exposedRain, streetWater, roadExposure);
     glass.update(dt, presented.ragdoll?.ejected ? presented.ragdoll.elapsed : undefined);
     burnableVehicles.length = 0;
@@ -583,7 +584,7 @@ export function createFrameLoop(deps: FrameLoopDeps): () => void {
     }
     wrecks.update(dt, burnableVehicles, heroVeh, activeCarVisual, sim.world.groundAt);
 
-    rigVisibility.prepare(stage.camera, focusX, focusZ, stage.reflection.strength.value > 0);
+    rigVisibility.prepare(stage.camera, focusX, focusZ, stage.reflection.strength.value > 0 || stage.pacific.uniforms.uPacificStrength.value > 0);
     updateActorRigs({
       sim, rigPool, activeActorIds, spawnedBotRigs, presented, heroVeh, heroPose: heroVeh ? { x: carX, y: carY, z: carZ, yaw: carYaw, pitch: carPitch, roll: carRoll } : undefined, remotes, buildKind: state.buildKind,
       adsHeld, phoneOpen: phone.open, focusX, focusZ,
@@ -593,6 +594,7 @@ export function createFrameLoop(deps: FrameLoopDeps): () => void {
       heroShelter: shelter,
       shelterAt: openWorld.shelter,
     });
+    openWorld.surf.update(dt, presented, shoreZ, !isDriving && activeActorIds.has(human.id) ? rigPool.getOrCreate(human.id) : null);
     const { waves, retained } = venue.road;
     const exposed = !garageSession.inGarage && shelter < ROAD_WAVES.cover;
     const rolling = exposed && promotedHeroActive && isDriving && heroVeh && heroVeh.kind !== 'ufo'

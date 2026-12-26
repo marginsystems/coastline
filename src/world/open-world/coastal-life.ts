@@ -1,3 +1,4 @@
+import { PACIFIC_LAYER } from '../../render/pacific-reflection.ts';
 import * as THREE from 'three';
 import { clamp, lerp, smoothstep } from '../../../sim/math.ts';
 import { shoreAt, type World } from '../../../sim/world/world.ts';
@@ -66,6 +67,7 @@ export function coastalBatch(name: string, geometry: THREE.BufferGeometry, count
   if (coloured) mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(count * 3).fill(1), 3);
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   mesh.layers.set(UNREFLECTED_LAYER);
+  mesh.layers.enable(PACIFIC_LAYER);
   return mesh;
 }
 
@@ -159,13 +161,15 @@ export function buildCoastalLife(world: World, sea: number) {
           mesh.setMatrixAt(mesh.count++, wing);
         }
       }
+      wakes.clock.value = seconds;
       for (const entry of fleet) {
         const phase = seconds * entry.speed / entry.span + entry.phase;
         const x = entry.x + Math.sin(phase) * entry.span;
-        const offshore = entry.water + Math.cos(phase) * 15, z = shoreAt(world.map, entry.x) + offshore;
+        const z = shoreAt(world.map, entry.x) + entry.water + Math.cos(phase) * 15;
         if ((x - px) ** 2 + (z - pz) ** 2 > LIFE.boatReach[tier] ** 2) continue;
+        const shore = shoreAt(world.map, x);
         const yaw = Math.atan2(Math.cos(phase) * entry.span, -Math.sin(phase) * 15);
-        scratch.position.set(x, sea + swellAt(x, z, offshore) + Math.sin(seconds * 1.18 + entry.phase) * LIFE.boatLift, z);
+        scratch.position.set(x, sea + swellAt(x, z, z - shore, seconds) + Math.sin(seconds * 1.18 + entry.phase) * LIFE.boatLift, z);
         scratch.rotation.set(Math.cos(seconds * 0.93 + entry.phase) * 0.032, yaw, Math.sin(seconds * 1.08 + entry.phase) * 0.057 + entry.style * 0.11, 'YXZ');
         scratch.scale.setScalar(1);
         scratch.updateMatrix();
@@ -178,7 +182,7 @@ export function buildCoastalLife(world: World, sea: number) {
           scratch.position.set(x, sea, z);
           scratch.rotation.set(0, yaw, 0);
           scratch.updateMatrix();
-          wakes.place(scratch.matrix, z - offshore);
+          wakes.place(scratch.matrix, shore);
         }
       }
       const a = LIFE.aircraft, loop = Math.floor(seconds / a.repeat), t = seconds % a.repeat;

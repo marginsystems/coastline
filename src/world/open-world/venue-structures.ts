@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { WORLD_PHYS } from '../../../sim/world.ts';
 import type { Track } from '../../../sim/track.ts';
 import { ROADS, type Road } from '../../../sim/world/roads.ts';
 import { TOWN } from '../../../sim/world/town.ts';
@@ -19,7 +20,7 @@ export const OPEN_WORLD_LOOK = {
   dryBeachRows: 13,
   sandBeyondShore: 70,
   sandDepth: 1.4,
-  seaLevel: -0.32,
+  seaLevel: WORLD_PHYS.seaLevel,
   seaSize: 9000,
   backdropDetail: 0.35,
   backdropStep: 230,

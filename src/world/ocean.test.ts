@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import * as THREE from 'three';
 import { MALIBU } from '../../sim/world/malibu.ts';
 import { shoreAt } from '../../sim/world/world.ts';
-import { OCEAN, oceanSurface, swellMesh } from './ocean.ts';
+import { OCEAN, oceanSurface, swellAt, swellMesh } from './ocean.ts';
 
 test('the moving surf uses the sand vertices, with consistent winding to the horizon', () => {
   const coast = [];
@@ -33,8 +33,23 @@ test('the moving surf uses the sand vertices, with consistent winding to the hor
     const up = (p.getZ(b) - p.getZ(a)) * (p.getX(c) - p.getX(a)) - (p.getX(b) - p.getX(a)) * (p.getZ(c) - p.getZ(a));
     assert.ok(up > 0);
   }
-  assert.ok(OCEAN.waveHeight * 1.11 + OCEAN.windHeight < OCEAN.padding);
+  assert.ok(OCEAN.waveHeight * OCEAN.swellSet.maximum * 1.11 + OCEAN.windHeight < OCEAN.padding);
   mesh.dispose();
+});
+
+test('swell sets arrive at different strengths and settle into the shoreline and horizon', () => {
+  let peak = 0, trough = 0;
+  for (let i = 0; i < 600; i++) {
+    const t = i / 15;
+    const lift = swellAt(145, 604, 42, t);
+    peak = Math.max(peak, lift);
+    trough = Math.min(trough, lift);
+    assert.equal(Math.abs(swellAt(145, 562, 0, t)), 0);
+    assert.equal(Math.abs(swellAt(145, 862, 300, t)), 0);
+    assert.ok(swellAt(145, 567, 5, t) >= -0.06);
+  }
+  assert.ok(peak > OCEAN.waveHeight && peak < OCEAN.padding);
+  assert.ok(trough < -0.12 && trough > -OCEAN.padding);
 });
 
 test('ripples change what the sea reflects, never how brightly its body is lit', () => {

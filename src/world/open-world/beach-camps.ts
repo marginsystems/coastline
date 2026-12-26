@@ -1,3 +1,4 @@
+import { PACIFIC_LAYER } from '../../render/pacific-reflection.ts';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { BEACH_CAMP, type BeachItem, type BeachModel, type BeachTowel } from '../../../sim/world/beach-camps.ts';
@@ -196,6 +197,7 @@ export function buildBeachCamps(world: World, sandHeight: SandHeight): { readonl
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       mesh.layers.set(UNREFLECTED_LAYER);
+      mesh.layers.enable(PACIFIC_LAYER);
       bind(mesh, cell);
       group.add(mesh);
     }

@@ -646,6 +646,24 @@ test('the head follows the local waterline when changing from treading to a forw
   }
 });
 
+test('a high collision plane cannot leave planted boots or a swimmer hovering over the surf', async () => {
+  const { player, rig, frame, position } = await character();
+  Object.assign(player, { grounded: true, y: -0.026 });
+  for (let i = 0; i < 30; i++) frame({ shoreFloor: -0.45, ground: () => -0.45, weapon: null });
+  assert.equal(rig.root.position.y, -0.45);
+  for (const side of ['L', 'R']) assert.ok(position('DEF-toe.' + side).y < -0.32);
+  player.swimming = true;
+  let previous = position('DEF-head').y;
+  for (let i = 0; i < 60; i++) {
+    const waterline = -0.32 + 0.16 * Math.sin(i / 9);
+    frame({ dt: 1 / 30, shoreFloor: -0.87, waterline, weapon: null });
+    const head = position('DEF-head').y;
+    assert.ok(head > waterline - 0.08 && (head < waterline + 0.19 || (i < 9 && head < previous)), String([i, head, waterline, previous]));
+    previous = head;
+    assert.equal(player.y, -0.026);
+  }
+});
+
 test('ADS keeps the rifle clear of the head across standing, crouching, pitch and fast turns', async () => {
   const { player, frame, scene } = await character();
   const headMesh = scene.getObjectByName('Head');

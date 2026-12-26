@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
-import { oceanClock, SEA_LIFT_GLSL } from '../ocean.ts';
+import { SEA_LIFT_GLSL } from '../ocean.ts';
 import { seaMap } from '../sea-map.ts';
 
 export const WAKE = {
@@ -61,9 +61,8 @@ export function buildWakes(count: number) {
   mesh.frustumCulled = false;
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   mesh.layers.set(UNREFLECTED_LAYER);
-  mesh.onBeforeRender = () => { clock.value = oceanClock(); };
   return {
-    mesh,
+    mesh, clock,
     place(matrix: THREE.Matrix4, shoreZ: number): void {
       shore.setX(mesh.count, shoreZ);
       shore.needsUpdate = true;
