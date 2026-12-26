@@ -1,3 +1,4 @@
+import { createSliceYielder } from '../boot-progress.ts';
 import { PacificReflection } from './pacific-reflection.ts';
 import { cacheViewLights } from './view-lights.ts';
 import { withSharedTransforms } from './shared-transforms.ts';
@@ -32,7 +33,7 @@ import { bindTextureTranscoder } from '../world/model-loader.ts';
 import { loadedDecodedTextures } from '../world/surfaces.ts';
 import { buildingSunUniforms } from './building-sun.ts';
 import { streetProbeUniforms } from './street-probes.ts';
-import { collectFirstDraws, drawForFirstTime, drawInBatches, drawsSettled, programsHeld } from './first-draws.ts';
+import { collectFirstDraws, drawForFirstTime, drawInBatches, drawsSettled, programsHeld, sceneBuffer, warmupScene } from './first-draws.ts';
 import {
   collectCompileTargets,
   collectCompileTextures,
@@ -84,6 +85,7 @@ export const RENDER = {
 export class MultisampledScenePass extends Pass {
   readonly depth = new THREE.DepthTexture(2, 2, THREE.UnsignedIntType);
   readonly target: THREE.WebGLRenderTarget;
+  readonly warmup: THREE.WebGLRenderTarget;
   skipCopy = false;
   shadowStride = 1;
   lastCalls = 0;
@@ -100,7 +102,8 @@ export class MultisampledScenePass extends Pass {
     this.scene = scene;
     this.camera = camera;
     this.needsSwap = false;
-    this.target = new THREE.WebGLRenderTarget(2, 2, { depthTexture: this.depth, resolveDepthBuffer: true, resolveStencilBuffer: false, type: THREE.HalfFloatType, samples, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+    this.target = sceneBuffer(samples, this.depth);
+    this.warmup = sceneBuffer(samples, new THREE.DepthTexture(2, 2, THREE.UnsignedIntType));
     this.copyMaterial = new THREE.ShaderMaterial({
       uniforms: { tDiffuse: this.source, opacity: { value: 1 } },
       vertexShader: CopyShader.vertexShader,
@@ -113,8 +116,10 @@ export class MultisampledScenePass extends Pass {
 
   setSamples(samples: number): void {
     if (this.target.samples === samples) return;
-    this.target.samples = samples;
-    this.target.dispose();
+    for (const buffer of [this.target, this.warmup]) {
+      buffer.samples = samples;
+      buffer.dispose();
+    }
   }
 
   override setSize(width: number, height: number): void {
@@ -148,6 +153,7 @@ export class MultisampledScenePass extends Pass {
 
   override dispose(): void {
     this.target.dispose();
+    this.warmup.dispose();
     this.copyMaterial.dispose();
     this.copy.dispose();
   }
@@ -365,7 +371,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
   const drawFirst = (meshes: readonly THREE.Mesh[], onBatch?: (share: number) => void): Promise<void> => {
     const draws = collectFirstDraws(meshes, (material) => programsHeld(renderer, material));
     return drawInBatches(draws, scene, camera, {
-      draw: (stand) => drawForFirstTime(renderer, scenePass.target, camera, stand),
+      draw: (stand) => drawForFirstTime(renderer, scenePass.warmup, camera, stand),
       settled: () => drawsSettled(gl),
       now: () => performance.now(),
       unseen: () => document.hidden,
@@ -546,11 +552,13 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
       return next;
     },
     async compileInSlices(root, yieldStep, onSlice) {
+      const pause = createSliceYielder(RENDER.compileSliceMs, yieldStep);
       steadyShadows.steady(root);
       const targets = collectCompileTargets(root);
       const shadowTargets = collectShadowTargets(root);
       const total = Math.max(1, targets.length + shadowTargets.length);
       const view = new THREE.Group();
+      const lighting = warmupScene(scene, camera);
       let cursor = 0;
       while (cursor < targets.length) {
         const sliceEnd = performance.now() + RENDER.compileSliceMs;
@@ -575,9 +583,9 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
           }
           const previous = renderer.getRenderTarget();
           try {
-            renderer.setRenderTarget(scenePass.target);
+            renderer.setRenderTarget(scenePass.warmup);
             view.children.push(...batch);
-            renderer.compile(view, camera, scene);
+            renderer.compile(view, camera, lighting);
           } finally {
             view.children.length = 0;
             renderer.setRenderTarget(previous);
@@ -587,9 +595,10 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
           if (performance.now() >= sliceEnd) break;
         }
         onSlice?.(Math.min(total, Math.round(cursor * 0.4)), total);
-        await yieldStep();
+        await pause();
       }
       const ownedDepthMaterials: THREE.Material[] = [];
+      lighting.fog = null;
       let shadowCursor = 0;
       while (shadowCursor < shadowTargets.length) {
         const sliceEnd = performance.now() + RENDER.compileSliceMs;
@@ -615,17 +624,14 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
             zeroCount = true;
           }
           const previous = renderer.getRenderTarget();
-          const savedFog = scene.fog;
           try {
-            scene.fog = null;
             mesh.material = depthMat;
             renderer.setRenderTarget(composer.writeBuffer);
             view.children.push(mesh);
-            renderer.compile(view, camera, scene);
+            renderer.compile(view, camera, lighting);
           } finally {
             view.children.length = 0;
             mesh.material = originalMaterial;
-            scene.fog = savedFog;
             renderer.setRenderTarget(previous);
             if (zeroCount && mesh instanceof THREE.InstancedMesh) mesh.count = 0;
             for (const obj of hidden) obj.visible = false;
@@ -633,7 +639,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
           if (performance.now() >= sliceEnd) break;
         }
         onSlice?.(Math.min(total, Math.round((cursor + shadowCursor) * 0.45)), total);
-        await yieldStep();
+        await pause();
       }
       renderer.compile(noLights, camera, scene);
       lightsStale = false;
@@ -681,42 +687,43 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
       }
       for (const program of pending) {
         prepareLights(program.getUniforms());
-        await yieldStep();
+        await pause();
       }
+      renderer.initRenderTarget(scenePass.target);
       if (ao.enabled) {
         ao.render(renderer, composer.writeBuffer, composer.readBuffer, 0.016, false);
-        await yieldStep();
+        await pause();
       }
       steadyView.render(renderer);
       steadyView.reset();
-      await yieldStep();
+      await pause();
       if (bloom.enabled) {
         bloom.render(renderer, composer.writeBuffer, composer.readBuffer, 0.016, false);
-        await yieldStep();
+        await pause();
       }
       setLensUniform('uCoastGrade', renderer.toneMapping === THREE.AgXToneMapping ? 1 : 0);
       const prevLensToScreen = lens.renderToScreen;
       lens.renderToScreen = !output.enabled;
       lens.render(renderer, composer.writeBuffer, composer.readBuffer, 0.016, false);
       lens.renderToScreen = prevLensToScreen;
-      await yieldStep();
+      await pause();
       if (output.enabled) {
         output.render(renderer, composer.writeBuffer, composer.readBuffer, 0.016, false);
-        await yieldStep();
+        await pause();
       }
       if (edgeAntialias.enabled) {
         edgeAntialias.render(renderer, composer.writeBuffer, composer.readBuffer, 0.016, false);
-        await yieldStep();
+        await pause();
       }
       if (morphology?.enabled) {
         morphology.render(renderer, composer.writeBuffer, composer.readBuffer, 0.016, false);
-        await yieldStep();
+        await pause();
       }
       renderer.setRenderTarget(null);
       while (texCursor < textureList.length) {
         const uploaded = uploadTextureSlice(performance.now() + RENDER.textureWarmSliceMs);
         onSlice?.(Math.min(total, Math.round(total * (0.6 + (texCursor / Math.max(1, textureList.length)) * 0.05))), total);
-        if (uploaded && texCursor < textureList.length) await yieldStep();
+        if (uploaded && texCursor < textureList.length) await pause();
       }
       await drawFirst(targets, (share) => onSlice?.(Math.min(total, Math.round(total * (0.65 + share * 0.35))), total));
       holdPrograms(renderer);

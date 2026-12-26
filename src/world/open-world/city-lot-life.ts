@@ -10,7 +10,7 @@ import { reflectStreet } from '../../render/traffic-reflections.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { lampPoolMaterial } from '../coast/lamps.ts';
 import { groundLift, onGround } from '../ground-layers.ts';
-import { modelLoader } from '../model-loader.ts';
+import { loadSharedGltf } from '../gltf-cache.ts';
 import { tuneTrafficMaterial } from '../traffic-materials.ts';
 import { SHADOW_TAIL, limitShadowTail, shadowDistance } from './canopy-shadows.ts';
 import { glowGrass, paintGrassLight, type GrassLamp } from './grass-lamps.ts';
@@ -121,7 +121,7 @@ function lotCars(world: World) {
   if (cars.length > 0 && typeof document !== 'undefined') {
     for (const model of ['sedan', 'compact'] as const) {
       const { near, far } = L.models[model];
-      void Promise.all([modelLoader().loadAsync(near), modelLoader().loadAsync(far)]).then(([full, light]) => {
+      void Promise.all([loadSharedGltf(near), loadSharedGltf(far)]).then(([full, light]) => {
         const materials = new Map<string, { material: THREE.Material; painted: boolean }>();
         assemble(full.scene, model, 'near', materials);
         assemble(light.scene, model, 'far', materials);

@@ -11,7 +11,9 @@ test('vehicle probe reflects sky dome, buildings, and skyline while skipping ins
   const skyline = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial(), 4);
   skyline.name = 'Skyline facades';
   const streetClutter = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial(), 200);
-  venue.add(building, skyline, streetClutter);
+  const range = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.ShaderMaterial());
+  range.name = 'Santa Monica Mountains';
+  venue.add(building, skyline, streetClutter, range);
   scene.add(venue, dome);
 
   const rendererStub: ProbeRenderer = {
@@ -49,6 +51,7 @@ test('vehicle probe reflects sky dome, buildings, and skyline while skipping ins
   assert.equal(dome.layers.isEnabled(2), true);
   assert.equal(building.layers.isEnabled(2), true);
   assert.equal(skyline.layers.isEnabled(2), true);
+  assert.equal(range.layers.isEnabled(2), true);
   assert.equal(streetClutter.layers.isEnabled(2), false);
   const shadowed: boolean[] = [];
   rendererStub.render = () => { renderedFaces += 1; shadowed.push(rendererStub.shadowMap.needsUpdate); };

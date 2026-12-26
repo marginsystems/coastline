@@ -5,7 +5,8 @@ import { test } from 'node:test';
 import * as THREE from 'three';
 import { TOWN_SUN } from '../../sim/world/town-weather.ts';
 import { solarStateAt } from '../../sim/world/world-clock.ts';
-import { createSkyRotation, PANORAMA, skyProjection } from './sky-panorama.ts';
+import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
+import { createSkyRotation, loadSkyPanorama, PANORAMA, panoramaTexture, skyProjection } from './sky-panorama.ts';
 
 test('the shipped dome is the original Poly Haven 4K Radiance panorama', () => {
   const hdr = readFileSync('public/' + PANORAMA.path);
@@ -16,6 +17,52 @@ test('the shipped dome is the original Poly Haven 4K Radiance panorama', () => {
   assert.equal(manifest.height, 2048);
   assert.match(hdr.subarray(0, 256).toString('ascii'), /^#\?RADIANCE[\s\S]*-Y 2048 \+X 4096\n/);
   assert.equal(createHash('sha256').update(hdr).digest('hex'), manifest.sha256);
+});
+
+test('transferred RGBE pixels match Three’s half float texture, orientation and linear space', () => {
+  const header = new TextEncoder().encode('#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 1 +X 2\n');
+  const image = new Uint8Array([...header, 64, 128, 189, 130, 190, 180, 40, 128]);
+  const loader = new HDRLoader();
+  const source = loader.createDataTexture(image.buffer);
+  const { data } = loader.parse(image.buffer);
+  assert.ok(data instanceof Uint16Array);
+  const texture = panoramaTexture({ width: 2, height: 1, data: Uint16Array.from(data) });
+  assert.deepEqual(texture.image, source.image);
+  for (const key of ['flipY', 'format', 'type', 'magFilter', 'colorSpace'] as const) assert.equal(texture[key], source[key]);
+  assert.throws(() => panoramaTexture({ width: 3, height: 1, data: new Uint16Array(8) }), /Incomplete/);
+  source.dispose();
+  texture.dispose();
+});
+
+test('a failed transfer decodes the same download even after its buffer detaches', async (t) => {
+  class FailedWorker {
+    onmessageerror?: (event: MessageEvent) => void;
+    postMessage(bytes: ArrayBuffer, transfer: Transferable[]) {
+      structuredClone(bytes, { transfer });
+      assert.equal(bytes.byteLength, 0);
+      this.onmessageerror?.(new MessageEvent('messageerror'));
+    }
+    terminate() {}
+  }
+
+  const prior = Object.getOwnPropertyDescriptor(globalThis, 'Worker');
+  Object.defineProperty(globalThis, 'Worker', { value: FailedWorker, configurable: true });
+  t.after(() => {
+    if (prior) Object.defineProperty(globalThis, 'Worker', prior);
+    else Reflect.deleteProperty(globalThis, 'Worker');
+  });
+  const source = new Uint8Array([20, 80, 64, 130]);
+  const request = t.mock.method(THREE.FileLoader.prototype, 'loadAsync', async () => new Blob([source]));
+  const warning = t.mock.method(console, 'warn', () => undefined);
+  const decode = t.mock.method(HDRLoader.prototype, 'createDataTexture', (bytes: ArrayBuffer) => {
+    assert.deepEqual(new Uint8Array(bytes), source);
+    return new THREE.DataTexture(null, PANORAMA.width, PANORAMA.height);
+  });
+  const photo = await loadSkyPanorama();
+  photo.dispose();
+  assert.equal(request.mock.callCount(), 1);
+  assert.equal(decode.mock.callCount(), 1);
+  assert.match(String(warning.mock.calls[0]?.arguments[1]), /Startup transfer failed/);
 });
 
 test('the photographic solar peak follows the low afternoon light without tilting the horizon', () => {

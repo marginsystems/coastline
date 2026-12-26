@@ -3,6 +3,7 @@ import { loadBuildingSun } from '../src/render/building-sun.ts';
 import { FULL_QUALITY } from '../src/render/quality.ts';
 import { createStage } from '../src/render/stage.ts';
 import { loadTownTreeAssets } from '../src/world/open-world/town-trees.ts';
+import { loadSantaMonica } from '../src/world/open-world/santa-monica.ts';
 import { buildOpenWorldVenue } from '../src/world/open-world/venue.ts';
 import { prepareSurfaceScans } from '../src/world/surfaces.ts';
 import { venueInfo } from '../src/world/venue.ts';
@@ -88,8 +89,8 @@ async function run(): Promise<void> {
   };
   const stage = createStage(canvas);
   stage.renderer.toneMapping = THREE.AgXToneMapping;
-  const [, townTrees] = await Promise.all([prepareSurfaceScans(stage.renderer), loadTownTreeAssets(), loadBuildingSun()]);
-  const openWorld = buildOpenWorldVenue(venueInfo('world'), stage, true, townTrees);
+  const [, townTrees, mountains] = await Promise.all([prepareSurfaceScans(stage.renderer), loadTownTreeAssets(), loadSantaMonica(), loadBuildingSun()]);
+  const openWorld = buildOpenWorldVenue(venueInfo('world'), stage, true, townTrees, mountains);
   const venue = openWorld.venue;
   stage.scene.add(venue.group);
   stage.applyTier(FULL_QUALITY);

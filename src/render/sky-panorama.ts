@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
+import { runBootWorker } from '../boot-worker.ts';
 
 export const PANORAMA = {
   path: 'hdr/malibu_sky_4k.hdr',
@@ -37,8 +38,38 @@ export function createSkyRotation(captured: THREE.Vector3): (sun: THREE.Vector3,
   };
 }
 
+interface PanoramaPixels {
+  readonly width: number;
+  readonly height: number;
+  readonly data: Uint16Array<ArrayBuffer>;
+}
+
+export function panoramaTexture({ width, height, data }: PanoramaPixels): THREE.DataTexture {
+  if (data.length !== width * height * 4) throw new Error('Incomplete panorama');
+  const photo = new THREE.DataTexture(data, width, height, THREE.RGBAFormat, THREE.HalfFloatType);
+  photo.colorSpace = THREE.LinearSRGBColorSpace;
+  photo.magFilter = THREE.LinearFilter;
+  photo.flipY = true;
+  return photo;
+}
+
+async function readPanorama(): Promise<THREE.DataTexture> {
+  const loader = new HDRLoader();
+  if (typeof Worker === 'undefined') return loader.loadAsync(PANORAMA.path);
+  const source = await new THREE.FileLoader().setResponseType('blob').loadAsync(PANORAMA.path);
+  if (!(source instanceof Blob)) throw new Error('Invalid panorama data');
+  const bytes = await source.arrayBuffer();
+  try {
+    const worker = new Worker(new URL('./panorama-worker.ts', import.meta.url), { type: 'module' });
+    return panoramaTexture(await runBootWorker<PanoramaPixels>(worker, bytes, [bytes]));
+  } catch (error: unknown) {
+    console.warn('Decoding the Malibu panorama on the main thread.', error);
+    return loader.createDataTexture(bytes.byteLength ? bytes : await source.arrayBuffer());
+  }
+}
+
 export async function loadSkyPanorama(): Promise<THREE.DataTexture> {
-  const photo = await new HDRLoader().loadAsync(PANORAMA.path);
+  const photo = await readPanorama();
   if (photo.image.width !== PANORAMA.width || photo.image.height !== PANORAMA.height) {
     photo.dispose();
     throw new Error('Expected a 4096 × 2048 Malibu sky panorama');
@@ -52,8 +83,8 @@ export async function loadSkyPanorama(): Promise<THREE.DataTexture> {
   return photo;
 }
 
-export const SKY_PANORAMA_GLSL = `uniform vec3 uSkyProjection;
-vec3 readPanorama(vec3 dir) {
+export const PANORAMA_UV_GLSL = `uniform vec3 uSkyProjection;
+vec2 panoramaUv(vec3 dir) {
   vec2 toward = uSkyProjection.xy;
   float reach = length(dir.xz);
   vec2 bearing = reach > 0.00001 ? dir.xz / reach : toward;
@@ -61,7 +92,12 @@ vec3 readPanorama(vec3 dir) {
   float side = dot(vec2(-toward.y, toward.x), bearing);
   float scale = mix(${PANORAMA.horizonScale}, uSkyProjection.z, smoothstep(0.30, 1.0, forward));
   float elevation = atan(max(dir.y, 0.0) * scale, max(reach, 0.00001));
-  vec2 uv = vec2(atan(side, forward) / 6.2831853 + ${PANORAMA.sunU}, elevation / 3.14159265 + 0.5);
+  return vec2(atan(side, forward) / 6.2831853 + ${PANORAMA.sunU}, elevation / 3.14159265 + 0.5);
+}`;
+
+export const SKY_PANORAMA_GLSL = `${PANORAMA_UV_GLSL}
+vec3 readPanorama(vec3 dir) {
+  vec2 uv = panoramaUv(dir);
   vec2 dx = dFdx(uv), dy = dFdy(uv);
   dx.x -= floor(dx.x + 0.5);
   dy.x -= floor(dy.x + 0.5);

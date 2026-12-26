@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { boundsTouch } from '../../../sim/world/neighborhoods.ts';
 import { lerp } from '../../../sim/math.ts';
 import { roadPointAt, roadSample, type Road } from '../../../sim/world/roads.ts';
 import { arcDistance, streetEdgeProfile, type EdgePoint } from '../../../sim/world/street-edge.ts';
@@ -6,7 +7,7 @@ import { armHeading, crossAngle, STREET_MEETING, streetMeetings, type MeetingRoa
 import { TOWN, type Crossing } from '../../../sim/world/town.ts';
 import type { World } from '../../../sim/world/world.ts';
 import { ROAD } from '../road-material.ts';
-import { cutAway, fanned, ringArea, type Spot } from './polygon-cut.ts';
+import { cutAway, fanned, ringArea, ringBounds, type Spot } from './polygon-cut.ts';
 import { driveCuts, edgeGeometry, gutterPan, sideJunctions, STREET_EDGE, streetGaps } from './town-curbs.ts';
 
 export const STREET_CORNER = {
@@ -162,7 +163,9 @@ function roadSlabs({ road, from, station }: CornerArm): Spot[][] {
 
 function corneredAsphalt(corner: StreetCorner, y: number, index: number): THREE.BufferGeometry {
   const { road, station } = corner.a, frame = roadPointAt(road, station);
-  const pull = cornerPoint(corner, 0), rim = cornerCurve(corner, 0), slabs = [corner.a, corner.b].flatMap(roadSlabs);
+  const pull = cornerPoint(corner, 0), rim = cornerCurve(corner, 0);
+  const extent = ringBounds([pull, ...rim]);
+  const slabs = [corner.a, corner.b].flatMap(roadSlabs).filter((ring) => boundsTouch(extent, ringBounds(ring), 0));
   const positions: number[] = [], uvs: number[] = [], profile: number[] = [];
   for (let i = 0; i + 1 < rim.length; i++) {
     const one = rim[i], two = rim[i + 1];

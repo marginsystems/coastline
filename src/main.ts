@@ -35,7 +35,7 @@ import { createSfxVariator } from './audio/sfx-variation.ts';
 import type { ShotSound } from './audio/sounds.ts';
 import { loadDeferredPoliceFleet, primeSceneForCompile, resolveInitialBootVehicle, startBootAssets } from './boot-assets.ts';
 import { armBootGate, awaitPeople } from './boot-gate.ts';
-import { createBootProgress } from './boot-progress.ts';
+import { createBootProgress, createSliceYielder, yieldBootTask } from './boot-progress.ts';
 import { createHybridCamera } from './camera/hybrid-camera.ts';
 import { createLazyDeathRecapSession } from './lazy-death-recap.ts';
 import { createDriveAudioCoordinator } from './drive-audio-frame.ts';
@@ -99,6 +99,8 @@ async function boot(): Promise<void> {
   wireMakerCredit(document.querySelector<HTMLAnchorElement>('#maker'), Reflect.get(window, 'OWA'));
   installSpringVariables(document.documentElement.style);
   const progress = createBootProgress();
+  const venueModule = import('./world/open-world/venue-async.ts');
+  const pause = createSliceYielder(undefined, yieldBootTask);
   const canvas = element('#game', HTMLCanvasElement);
   const hudRoot = element('#hud', HTMLDivElement);
   const params = new URLSearchParams(window.location.search);
@@ -112,10 +114,10 @@ async function boot(): Promise<void> {
   const bootVehicle = resolveInitialBootVehicle();
   const initialPaint = bootVehicle.paint;
   const assets = startBootAssets(stage, initialPaint, bootVehicle.id);
-  const { buildOpenWorldVenueAsync } = await import('./world/open-world/venue-async.ts');
+  const { buildOpenWorldVenueAsync } = await venueModule;
   const openWorld = await buildOpenWorldVenueAsync(venueInfo('world'), stage, true, assets.townTrees, async (fraction, label, detail) => {
     progress.setTarget(fraction * BOOT_MILESTONES.venueWeight, label, detail);
-    await progress.yieldFrame();
+    await pause();
   }, () => assets.surfaceScans, shouldPreloadNeon(params));
   progress.setTarget(BOOT_MILESTONES.assets, 'Preparing vehicles', 'Loading cars, characters and shadows');
   await progress.yieldFrame();
@@ -447,7 +449,7 @@ async function boot(): Promise<void> {
       0,
       stage.reflection.strength,
       probeEnvironmentKey(openWorld.daylight(), initialAtmo.rain, initialAtmo.sunset),
-      progress.yieldFrame,
+      pause,
     );
     if (initialProbe) heroCar.setReflectionProbe(initialProbe);
   }

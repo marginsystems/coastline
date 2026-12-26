@@ -54,6 +54,7 @@ import { buildCityLots } from './city-lots.ts';
 import { buildCityLotLife } from './city-lot-life.ts';
 import { buildGrocery } from './grocery-view.ts';
 import { buildTownBuildings } from './town-buildings.ts';
+import type { MountainSurface } from './santa-monica-data.ts';
 import { buildDistantRanges } from './distant-ranges.ts';
 import { buildDelineators } from './delineators.ts';
 import { buildFallenLogs } from './fallen-logs.ts';
@@ -475,7 +476,7 @@ export function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWor
     update(view) {
       views.restore();
       roads.resetRibbons();
-      ranges.update(view.x, view.z);
+      ranges.update?.(view.x, view.z);
       wear.update(view.x, view.z);
       hills.update(view.x, view.z, view.treeDetailMetres, lightingDay, view.hillOakMetres, elapsed);
       townTrees?.update(view.x, view.z, view.treeDetailMetres, lightingDay, undefined, elapsed);
@@ -514,6 +515,7 @@ export function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWor
     },
     dispose() {
       stage.pacific.dispose();
+      ranges.dispose();
       views.dispose(); lanterns.dispose(); neon.dispose(); disposeNeonBounce(); roads.resetRibbons(); gutters.dispose();
       grass.dispose(); coastLife.dispose(); shrubs.dispose(); planters.dispose(); surfRacks.dispose(); beachProps.dispose(); interiors.dispose();
     },
@@ -557,7 +559,7 @@ export function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWor
   };
 }
 
-export function buildOpenWorldVenue(info: VenueInfo, stage: Stage, initiallyActive = true, townTreeAssets: TownTreeAssets | null = null): OpenWorldVenue {
+export function buildOpenWorldVenue(info: VenueInfo, stage: Stage, initiallyActive = true, townTreeAssets: TownTreeAssets | null = null, mountains: MountainSurface | null = null): OpenWorldVenue {
   const world = buildWorld(MALIBU);
   bakeStreetLight(world.blocks, planShopStreet(world));
   const crossings = townCrossings(world);
@@ -590,7 +592,7 @@ export function buildOpenWorldVenue(info: VenueInfo, stage: Stage, initiallyActi
   return assembleOpenWorldVenue(stage, {
     info, world, sky, roads, wear, planting, latigo, townTrees, hills, grass, ramps, garages, rails,
     buildings, storefronts, ground, beachfront, streets, lamps, hydrants, coastLife, activity,
-    ranges: buildDistantRanges(sky.dome),
+    ranges: buildDistantRanges(sky.dome, mountains),
     fallenLogs: buildFallenLogs(world),
     grocery: buildGrocery(world),
     looseModels: buildLooseModels(world),

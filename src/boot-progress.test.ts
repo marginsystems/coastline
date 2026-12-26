@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { advanceProgress, BOOT_PROGRESS, createBootProgress, createSliceYielder } from './boot-progress.ts';
+import { yieldBootTask, advanceProgress, BOOT_PROGRESS, createBootProgress, createSliceYielder } from './boot-progress.ts';
 
 test('loading holds at reported milestones through long stalls and catches up when work resumes', () => {
   let value: number = BOOT_PROGRESS.initialFraction;
@@ -69,4 +69,26 @@ test('the loading screen takes no focus and no press from the moment the town sh
   assert.deepEqual({ hidden: screen.hidden, inert: screen.inert }, { hidden: false, inert: true });
   t.mock.timers.tick(BOOT_PROGRESS.hideDelayMs);
   assert.equal(screen.hidden, true);
+});
+
+test('boot CPU slices resume on a browser task and still yield without the Scheduler API', async (t) => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'scheduler');
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, 'scheduler', original);
+    else Reflect.deleteProperty(globalThis, 'scheduler');
+  });
+  let calls = 0;
+  const scheduler = { async yield() { calls++; } };
+  Object.defineProperty(globalThis, 'scheduler', { value: scheduler, configurable: true });
+  await yieldBootTask();
+  assert.equal(calls, 1);
+  Reflect.deleteProperty(globalThis, 'scheduler');
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let done = false;
+  const task = yieldBootTask().then(() => { done = true; });
+  await Promise.resolve();
+  assert.equal(done, false);
+  t.mock.timers.tick(1);
+  await task;
+  assert.ok(done);
 });

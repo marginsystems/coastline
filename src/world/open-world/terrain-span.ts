@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { contourGeometry } from '../../render/contour.ts';
 
-const TERRAIN = { margin: 0.25, sections: 64, townZ: 190 } as const;
+const TERRAIN = { margin: 0.25, rangeLift: 40, rangeBatch: 24 * 16 * 6, sections: 64, townZ: 190 } as const;
 
 interface Section {
   readonly start: number;
@@ -39,9 +39,36 @@ function grownLengths(lengths: readonly number[], spans: readonly number[]): num
 }
 
 export function terrainSpan(mesh: THREE.Mesh, sectionLengths?: readonly number[]) {
-  const geometry = mesh.geometry;
-  const spans = contourGeometry(geometry);
+  const spans = contourGeometry(mesh.geometry);
   const lengths = sectionLengths && spans ? grownLengths(sectionLengths, spans) : sectionLengths;
+  return attachSpan(mesh, lengths, 'ground');
+}
+
+export function rangeSpan(mesh: THREE.Mesh, sectionLengths: readonly number[]) {
+  const batches: number[] = [];
+  for (const length of sectionLengths) {
+    for (let offset = 0; offset < length; offset += TERRAIN.rangeBatch) {
+      batches.push(Math.min(length - offset, TERRAIN.rangeBatch));
+    }
+  }
+  return attachSpan(mesh, batches, 'range');
+}
+
+function intersectsViewCone(frustum: THREE.Frustum, { min, max }: THREE.Box3): boolean {
+  for (let i = 0; i < 4; i++) {
+    const plane = frustum.planes[i];
+    if (!plane) continue;
+    const n = plane.normal;
+    const x = n.x > 0 ? max.x : min.x;
+    const y = n.y > 0 ? max.y + TERRAIN.rangeLift : min.y - TERRAIN.rangeLift;
+    const z = n.z > 0 ? max.z : min.z;
+    if (x * n.x + y * n.y + z * n.z + plane.constant < 0) return false;
+  }
+  return true;
+}
+
+function attachSpan(mesh: THREE.Mesh, lengths: readonly number[] | undefined, mode: 'ground' | 'range') {
+  const geometry = mesh.geometry;
   const total = geometry.index?.count ?? 0;
   if (!total) throw new Error('Empty terrain');
   const batch = 3 * Math.ceil(total / (3 * TERRAIN.sections));
@@ -50,7 +77,7 @@ export function terrainSpan(mesh: THREE.Mesh, sectionLengths?: readonly number[]
   const projection = new THREE.Matrix4();
   const frustum = new THREE.Frustum();
   function select(camera: THREE.Camera) {
-    if (camera instanceof THREE.ArrayCamera) {
+    if (camera instanceof THREE.ArrayCamera || (mode === 'range' && !(camera instanceof THREE.PerspectiveCamera))) {
       restore();
       return;
     }
@@ -58,7 +85,8 @@ export function terrainSpan(mesh: THREE.Mesh, sectionLengths?: readonly number[]
     frustum.setFromProjectionMatrix(projection, camera.coordinateSystem, camera.reversedDepth);
     let start = total, end = 0;
     for (const section of sections) {
-      if (!frustum.intersectsBox(section.bounds)) continue;
+      const visible = mode === 'range' ? intersectsViewCone(frustum, section.bounds) : frustum.intersectsBox(section.bounds);
+      if (!visible) continue;
       if (start === total) start = section.start;
       end = section.end;
     }

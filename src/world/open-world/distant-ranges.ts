@@ -1,4 +1,6 @@
 import { terrainSpan } from './terrain-span.ts';
+import { buildSantaMonica } from './santa-monica.ts';
+import type { MountainSurface } from './santa-monica-data.ts';
 import * as THREE from 'three';
 import { clamp, lerp, smoothstep } from '../../../sim/math.ts';
 
@@ -327,7 +329,8 @@ gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, 1.0 - exp(-rangeMist * rangeM
 
 export interface DistantRanges {
   readonly group: THREE.Group;
-  update(x: number, z: number): void;
+  update?(x: number, z: number): void;
+  dispose(): void;
 }
 
 const fallbackSky = (): Record<string, THREE.IUniform> => ({
@@ -341,7 +344,8 @@ const fallbackSky = (): Record<string, THREE.IUniform> => ({
   uTwilight: { value: 0 },
 });
 
-export function buildDistantRanges(skyDome?: THREE.Mesh): DistantRanges {
+export function buildDistantRanges(skyDome?: THREE.Mesh, surface?: MountainSurface | null): DistantRanges {
+  if (surface && skyDome?.material instanceof THREE.ShaderMaterial) return buildSantaMonica(surface, skyDome.material);
   const material = new THREE.MeshLambertMaterial({ color: 0xffffff });
   const sky = skyDome?.material instanceof THREE.ShaderMaterial ? skyDome.material.uniforms : {};
   const fallback = fallbackSky();
@@ -370,6 +374,10 @@ export function buildDistantRanges(skyDome?: THREE.Mesh): DistantRanges {
     group,
     update(x, z) {
       group.position.set(x, 0, z);
+    },
+    dispose() {
+      mesh.geometry.dispose();
+      material.dispose();
     },
   };
 }

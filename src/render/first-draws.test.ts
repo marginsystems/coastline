@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
-import { collectFirstDraws, drawInBatches, FIRST_DRAWS, standIn } from './first-draws.ts';
+import { collectFirstDraws, drawInBatches, FIRST_DRAWS, sceneBuffer, standIn, warmupScene } from './first-draws.ts';
 
 const byName = (material: THREE.Material): string => material.name;
 
@@ -72,4 +72,44 @@ test('slow draws go one at a time, quick ones in growing batches and unseen ones
   assert.deepEqual(await run(80), Array.from({ length: 12 }, () => 1));
   assert.deepEqual(await run(1), [1, 2, 4, 5]);
   assert.deepEqual(await run(80, true), [12]);
+});
+
+test('an invisible first draw keeps the scene format and samples without resolving a display-sized buffer', () => {
+  const scene = sceneBuffer(4, new THREE.DepthTexture(2, 2, THREE.UnsignedIntType));
+  const warmup = sceneBuffer(4, new THREE.DepthTexture(2, 2, THREE.UnsignedIntType));
+  scene.setSize(2560, 1440);
+  assert.deepEqual([warmup.width, warmup.height], [2, 2]);
+  assert.notEqual(warmup.depthTexture, scene.depthTexture);
+  assert.equal(warmup.depthTexture?.type, THREE.UnsignedIntType);
+  assert.equal(warmup.texture.type, THREE.HalfFloatType);
+  assert.equal(warmup.samples, scene.samples);
+  assert.equal(warmup.resolveDepthBuffer, true);
+  scene.dispose();
+  warmup.dispose();
+});
+
+test('compilation sees the original lights and environment without walking all props for each batch', () => {
+  const scene = new THREE.Scene();
+  scene.environment = new THREE.Texture();
+  scene.environmentIntensity = 0.71;
+  scene.environmentRotation.y = 0.86;
+  scene.fog = new THREE.FogExp2(0x839ad6, 0.00043);
+  const group = new THREE.Group(), hidden = new THREE.Group();
+  const lamp = new THREE.PointLight(), sky = new THREE.HemisphereLight(), probe = new THREE.PointLight();
+  const sun = new THREE.DirectionalLight();
+  sun.castShadow = true;
+  probe.layers.set(2);
+  hidden.visible = false;
+  hidden.add(new THREE.PointLight());
+  group.add(lamp, hidden, new THREE.Mesh());
+  scene.add(sky, group, probe, sun);
+  const view = warmupScene(scene, new THREE.PerspectiveCamera());
+  assert.deepEqual(view.children, [sky, lamp, sun]);
+  assert.equal(lamp.parent, group);
+  assert.equal(view.environment, scene.environment);
+  assert.equal(view.environmentIntensity, scene.environmentIntensity);
+  assert.deepEqual(view.environmentRotation, scene.environmentRotation);
+  assert.equal(view.fog, scene.fog);
+  view.fog = null;
+  assert.ok(scene.fog);
 });

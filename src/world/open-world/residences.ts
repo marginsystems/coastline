@@ -9,7 +9,7 @@ import { surfaceMaps } from '../surfaces.ts';
 import { LAWN_GROUND, lawnMaterial, mowing } from './lawn-ground.ts';
 import { poolGeometry, poolMaterial } from './pool-water.ts';
 import { layFlat, padCorners, plane, sheet } from './ground-sheets.ts';
-import { cutAway, type Spot } from './polygon-cut.ts';
+import { cutAway, earlierOverlaps, ringBounds, type Spot } from './polygon-cut.ts';
 import { buildBoundaries } from './garden-walls.ts';
 import { buildHedgeLeaves } from './hedge-leaves.ts';
 import { buildLawnBlades } from './lawn-blades.ts';
@@ -40,16 +40,12 @@ function wound(corners: readonly (readonly [number, number])[]): readonly (reado
 }
 
 export function tiledLawns(lots: readonly Pick<HouseLot, 'lawn'>[]): Spot[][][] {
-  const reach = lots.map(({ lawn }) => {
-    const xs = lawn.map(([x]) => x), zs = lawn.map(([, z]) => z);
-    return { minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs) };
-  });
+  const overlaps = earlierOverlaps(lots.map(({ lawn }) => ringBounds(lawn)));
   return lots.map(({ lawn }, i) => {
-    const own = reach[i];
     let pieces: Spot[][] = [[...wound(lawn)]];
-    for (const [k, other] of reach.slice(0, i).entries()) {
+    for (const k of overlaps[i] ?? []) {
       const taken = lots[k]?.lawn;
-      if (!own || !taken || other.minX >= own.maxX || other.maxX <= own.minX || other.minZ >= own.maxZ || other.maxZ <= own.minZ) continue;
+      if (!taken) continue;
       pieces = pieces.flatMap((piece) => cutAway(piece, taken));
     }
     return pieces;

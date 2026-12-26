@@ -6,7 +6,7 @@ const PROBE = {
   layer: 2,
   size: 256,
   near: 0.16,
-  far: 1500,
+  far: 1600,
   height: 0.86,
   refreshTravel: 95,
   faceStride: 4,
@@ -72,7 +72,7 @@ export class VehicleProbe {
       if (object.name === 'Malibu hills' || object.name === 'Malibu distant ranges') return;
       if (object instanceof THREE.InstancedMesh && object.name !== 'Skyline facades') return;
       const materials = Array.isArray(object.material) ? object.material : [object.material];
-      if (object.name === 'Skyline facades' || materials.every((material) => material instanceof THREE.MeshStandardMaterial)) {
+      if (object.name === 'Skyline facades' || object.name === 'Santa Monica Mountains' || materials.every((material) => material instanceof THREE.MeshStandardMaterial)) {
         object.layers.enable(PROBE.layer);
         this.included.push(object);
       }

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { modelLoader } from '../model-loader.ts';
+import { loadSharedGltf } from '../gltf-cache.ts';
 import type { HouseLot } from '../../../sim/world/neighborhoods.ts';
 import { receiveBuildingSun } from '../../render/building-sun.ts';
 import { reflectStreet } from '../../render/traffic-reflections.ts';
@@ -43,7 +43,7 @@ export function buildParkedCars(lots: readonly HouseLot[]): {
     }
   };
   if (cars.length > 0 && typeof document !== 'undefined') {
-    void modelLoader().loadAsync(PARKED_CARS.url).then(({ scene }) => {
+    void loadSharedGltf(PARKED_CARS.url).then(({ scene }) => {
       scene.updateMatrixWorld(true);
       scene.traverse((object) => {
         if (!(object instanceof THREE.Mesh) || Array.isArray(object.material) || !(object.material instanceof THREE.Material)) return;

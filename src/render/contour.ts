@@ -1,16 +1,23 @@
 import * as THREE from 'three';
-import { reliefAt } from '../../sim/world/relief.ts';
+import { RELIEF_HILLS, reliefAt } from '../../sim/world/relief.ts';
 
 export const CONTOUR = { tolerance: 0.004, shortest: 1.5, longest: 48, passes: 10 } as const;
+
+const SUPPORT = {
+  minX: Math.min(...RELIEF_HILLS.map((hill) => hill.x - hill.rx)),
+  maxX: Math.max(...RELIEF_HILLS.map((hill) => hill.x + hill.rx)),
+  minZ: Math.min(...RELIEF_HILLS.map((hill) => hill.z - hill.rz)),
+  maxZ: Math.max(...RELIEF_HILLS.map((hill) => hill.z + hill.rz)),
+  shortSquared: CONTOUR.shortest ** 2 * (1 - 8 * Number.EPSILON),
+} as const;
 
 const done = new WeakSet<THREE.BufferGeometry>();
 
 type Corner = readonly [number, number, number];
 
-function bows(ax: number, az: number, bx: number, bz: number, tolerance: number): boolean {
+function bows(ax: number, az: number, bx: number, bz: number, from: number, to: number, tolerance: number): boolean {
   const reach = Math.hypot(bx - ax, bz - az);
   if (reach <= CONTOUR.shortest) return false;
-  const from = reliefAt(ax, az), to = reliefAt(bx, bz);
   const steps = 2 * Math.ceil(reach / (2 * CONTOUR.longest));
   let raised = from !== 0 || to !== 0;
   for (let step = 1; step < steps; step++) {
@@ -60,16 +67,22 @@ export function contourGeometry(geometry: THREE.BufferGeometry, place: THREE.Mat
   const index = geometry.getIndex();
   const total = index ? index.count : position.count;
   const at = (i: number): number => index ? index.getX(i) : i;
+  const heights: number[] = [];
+  const height = (i: number, x: number, z: number): number => heights[i] ??= reliefAt(x, z);
   const halves = new Map<number, number>();
   const parents: [number, number][] = [];
   const first = position.count;
   const halfway = (a: number, b: number): number => {
+    const ax = xs[a] ?? 0, az = zs[a] ?? 0, bx = xs[b] ?? 0, bz = zs[b] ?? 0;
+    const dx = bx - ax, dz = bz - az;
+    if (dx * dx + dz * dz < SUPPORT.shortSquared) return -1;
+    if ((ax < SUPPORT.minX && bx < SUPPORT.minX) || (ax > SUPPORT.maxX && bx > SUPPORT.maxX)
+      || (az < SUPPORT.minZ && bz < SUPPORT.minZ) || (az > SUPPORT.maxZ && bz > SUPPORT.maxZ)) return -1;
     const key = Math.min(a, b) * 2 ** 26 + Math.max(a, b);
     const known = halves.get(key);
     if (known !== undefined) return known;
-    const ax = xs[a] ?? 0, az = zs[a] ?? 0, bx = xs[b] ?? 0, bz = zs[b] ?? 0;
     let made = -1;
-    if (bows(ax, az, bx, bz, tolerance)) {
+    if (bows(ax, az, bx, bz, height(a, ax, az), height(b, bx, bz), tolerance)) {
       made = first + parents.length;
       parents.push([a, b]);
       xs.push((ax + bx) / 2);
@@ -80,8 +93,23 @@ export function contourGeometry(geometry: THREE.BufferGeometry, place: THREE.Mat
   };
   const out: number[] = [], spans: number[] = [];
   for (let i = 0; i + 2 < total; i += 3) {
-    let queue: Corner[] = [[at(i), at(i + 1), at(i + 2)]];
-    for (let pass = 0; pass < CONTOUR.passes; pass++) {
+    const a = at(i), b = at(i + 1), c = at(i + 2);
+    const ab = halfway(a, b), bc = halfway(b, c), ca = halfway(c, a);
+    if (ab < 0 && bc < 0 && ca < 0) {
+      if (spans.length) {
+        out.push(a, b, c);
+        spans.push(3);
+      }
+      continue;
+    }
+    if (!spans.length) {
+      for (let prior = 0; prior < i; prior += 3) {
+        out.push(at(prior), at(prior + 1), at(prior + 2));
+        spans.push(3);
+      }
+    }
+    let queue = pieces([a, b, c], ab, bc, ca);
+    for (let pass = 1; pass < CONTOUR.passes; pass++) {
       const next: Corner[] = [];
       for (const corner of queue) {
         const [a, b, c] = corner;

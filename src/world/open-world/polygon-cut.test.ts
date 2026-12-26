@@ -1,9 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { cutAway, fanned, ringArea, type Spot } from './polygon-cut.ts';
+import { cutAway, earlierOverlaps, fanned, ringArea, ringBounds, type Spot } from './polygon-cut.ts';
 
 const square = (x: number, z: number, size: number): Spot[] => [[x, z], [x + size, z], [x + size, z + size], [x, z + size]];
 const total = (rings: readonly Spot[][]): number => rings.reduce((sum, ring) => sum + ringArea(ring), 0);
+
+test('overlapping lawns clip in placement order even when the sweep runs in reverse', () => {
+  const bounds = [square(4, 0, 3), square(-2, 0, 3), square(7, 0, 2), square(4, 5, 2), square(0, 0, 5)].map(ringBounds);
+  assert.deepEqual(earlierOverlaps(bounds), [[], [], [], [], [0, 1]]);
+  assert.deepEqual(earlierOverlaps([...bounds, bounds[4] ?? ringBounds([])], 5), [[], [], [], [], [], [0, 1, 4]]);
+});
 
 test('cutting a hole leaves exactly the rest, whichever way the hole winds', () => {
   for (const hole of [square(1, 1, 1), square(1, 1, 1).reverse()]) {

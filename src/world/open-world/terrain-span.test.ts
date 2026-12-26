@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { aroundTown, terrainSpan } from './terrain-span.ts';
+import { aroundTown, rangeSpan, terrainSpan } from './terrain-span.ts';
 import { distantRangeGeometry } from './distant-ranges.ts';
 
 function assertConservative(mesh: THREE.Mesh, camera: THREE.Camera, shadow = false) {
@@ -60,4 +60,38 @@ test('the shadow camera selects its own contiguous run and restores the source b
   assert.equal(assertConservative(mesh, camera, true), 0);
   assert.ok(assertConservative(mesh, new THREE.PerspectiveCamera(100, 1, 0.1, 350)) > 0);
   assert.deepEqual(index?.array, snapshot);
+});
+
+test('compressed mountain strips use the camera sides even beyond the far plane and in oblique reflections', () => {
+  const strips = [
+    new THREE.PlaneGeometry(6, 6).translate(-9000, 260, 0),
+    new THREE.PlaneGeometry(6, 6).translate(0, 130, -100),
+    new THREE.PlaneGeometry(6, 6).translate(0, 900, -12000),
+    new THREE.PlaneGeometry(6, 6).translate(9000, 240, 0),
+  ];
+  const mesh = new THREE.Mesh(mergeGeometries(strips));
+  const index = mesh.geometry.index;
+  rangeSpan(mesh, [6, 6, 6, 6]);
+  assert.equal(mesh.geometry.index, index);
+  const camera = new THREE.PerspectiveCamera(90, 1, 0.3, 1600);
+  const check = (yaw: number, start: number, count: number) => {
+    camera.rotation.y = yaw;
+    camera.updateMatrixWorld();
+    Reflect.apply(mesh.onBeforeRender, mesh, [null, null, camera]);
+    assert.deepEqual(mesh.geometry.drawRange, { start, count });
+    Reflect.apply(mesh.onAfterRender, mesh, []);
+    assert.deepEqual(mesh.geometry.drawRange, { start: 0, count: Infinity });
+  };
+  check(0, 6, 12);
+  check(Math.PI / 2, 0, 6);
+  check(-Math.PI / 2, 18, 6);
+  check(Math.PI, 24, 0);
+  camera.position.x = 720;
+  check(0, 12, 6);
+  const projection = camera.projectionMatrix.elements;
+  projection[6] = -1;
+  projection[10] = 1;
+  projection[14] = -3;
+  camera.position.set(0, -2, 0);
+  check(0, 6, 12);
 });

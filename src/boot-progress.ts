@@ -45,6 +45,15 @@ export function yieldFrame(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
+export async function yieldBootTask(): Promise<void> {
+  const scheduler: unknown = Reflect.get(globalThis, 'scheduler');
+  if (scheduler && typeof scheduler === 'object' && 'yield' in scheduler && typeof scheduler.yield === 'function') {
+    await scheduler.yield();
+    return;
+  }
+  await new Promise<void>((resume) => setTimeout(resume, 0));
+}
+
 export function createSliceYielder(
   budgetMs: number = BOOT_PROGRESS.defaultSliceMs,
   yieldStep: () => Promise<void> = yieldFrame,

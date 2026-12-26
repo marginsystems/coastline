@@ -73,6 +73,30 @@ test('material groups still cover the whole grown slab', () => {
   assert.equal(two.start + two.count, geometry.getIndex()?.count);
 });
 
+test('unchanged triangles around a split keep their order, spans and draw range', () => {
+  for (const indexed of [true, false]) {
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute([
+      0, 0, 0, 1, 0, 0, 0, 0, 1,
+      1100, 0, 100, 1300, 0, 100, 1100, 0, 300,
+      1000, 0, 800, 1200, 0, 800, 1000, 0, 1000,
+    ], 3));
+    const order = indexed ? [2, 0, 1, 4, 5, 3, 8, 6, 7] : [0, 1, 2, 3, 4, 5, 6, 7, 8];
+    if (indexed) geometry.setIndex(order);
+    geometry.addGroup(0, 6, 0);
+    geometry.addGroup(6, 3, 1);
+    geometry.setDrawRange(3, 3);
+    const spans = contourGeometry(geometry);
+    const indices = geometry.getIndex();
+    assert.ok(spans && indices && indices.count > order.length);
+    assert.deepEqual(spans, [3, indices.count - 6, 3]);
+    assert.deepEqual(Array.from(indices.array.slice(0, 3)), order.slice(0, 3));
+    assert.deepEqual(Array.from(indices.array.slice(-3)), order.slice(-3));
+    assert.equal(geometry.groups[1]?.start, indices.count - 3);
+    assert.deepEqual(geometry.drawRange, { start: 3, count: indices.count - 6 });
+  }
+});
+
 test('only wide items over curved land get more cells', () => {
   const small = { x: 1100, z: 100, yaw: 0, width: 1, depth: 1 }, wide = { x: 1100, z: 180, yaw: 0.3, width: 60, depth: 60 };
   assert.ok(bowUnder(wide) > bowUnder(small));

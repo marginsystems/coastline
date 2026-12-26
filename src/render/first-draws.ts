@@ -88,7 +88,14 @@ export function collectFirstDraws(meshes: readonly THREE.Mesh[], programsOf: (ma
   return draws;
 }
 
-function litBy(scene: THREE.Scene, camera: THREE.Camera): THREE.Scene {
+export function sceneBuffer(samples: number, depthTexture: THREE.DepthTexture): THREE.WebGLRenderTarget {
+  return new THREE.WebGLRenderTarget(depthTexture.image.width, depthTexture.image.height, {
+    depthTexture, resolveDepthBuffer: true, resolveStencilBuffer: false, type: THREE.HalfFloatType,
+    samples, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter,
+  });
+}
+
+export function warmupScene(scene: THREE.Scene, camera: THREE.Camera): THREE.Scene {
   const stage = new THREE.Scene();
   stage.matrixWorldAutoUpdate = false;
   stage.fog = scene.fog;
@@ -113,7 +120,7 @@ export async function drawInBatches(draws: readonly THREE.Mesh[], scene: THREE.S
   try {
     while (at < draws.length) {
       if (deps.unseen()) size = FIRST_DRAWS.largestBatch;
-      const stage = litBy(scene, camera), from = deps.now();
+      const stage = warmupScene(scene, camera), from = deps.now();
       stage.children.push(...draws.slice(at, at + size));
       deps.draw(stage);
       at = Math.min(draws.length, at + size);

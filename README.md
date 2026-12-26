@@ -29,6 +29,12 @@ npm run dev
 
 Open http://localhost:5190 (append `?rain=1` to load directly into a Malibu rainstorm with puddles and lightning).
 
+## Malibu terrain and startup
+
+The [Santa Monica terrain guide](blender/malibu-ranges.md) covers the elevation survey, the Cycles lighting bake and how to rebuild the mountain data. The ridges sit beyond the playable area.
+
+Chrome can prepare the road meshes and decode the 4K sky in background workers while the city loads. When a worker is unavailable the same work runs on the main thread. For startup comparisons, use a production build and record `document.body.dataset.shownAtMs` after `data-scene="shown"`. Keep the same viewport, device pixel ratio, render settings and time of day. Record fresh loads separately from repeat visits.
+
 ## Leaderboards
 
 On Open Web Arcade your best single drift counts, and so does your best time on each Street Sprint course (press `J`). On [coastline.openwebarcade.com](https://coastline.openwebarcade.com) a player who is not signed in posts as a guest with a tag like "Guest 4821".

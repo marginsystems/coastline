@@ -51,34 +51,69 @@ export interface ShellPoint {
   readonly tint: readonly [number, number, number];
 }
 
-const DRAFT = { white: 0xffffff, roofThickness: 0.16, foundation: -0.45, frame: 0.09, glassInset: 0.03, frameDepth: 0.08, lowPitch: 1e-4, thin: 0.02, thinFromAfar: 0.2 } as const;
+const DRAFT = { initialVertices: 384, white: 0xffffff, roofThickness: 0.16, foundation: -0.45, frame: 0.09, glassInset: 0.03, frameDepth: 0.08, lowPitch: 1e-4, thin: 0.02, thinFromAfar: 0.2 } as const;
 
 const colour = new THREE.Color();
 
+class DraftChannel {
+  private values: Float32Array;
+  private length = 0;
+  private readonly size: 2 | 3 | 4;
+
+  constructor(size: 2 | 3 | 4) {
+    this.size = size;
+    this.values = new Float32Array(size * DRAFT.initialVertices);
+  }
+
+  push(x: number, y: number, z = 0, w = 0): void {
+    if (this.length === this.values.length) {
+      const larger = new Float32Array(this.length * 2);
+      larger.set(this.values);
+      this.values = larger;
+    }
+    this.values[this.length++] = x;
+    this.values[this.length++] = y;
+    if (this.size >= 3) this.values[this.length++] = z;
+    if (this.size === 4) this.values[this.length++] = w;
+  }
+
+  attribute(): THREE.Float32BufferAttribute {
+    return new THREE.Float32BufferAttribute(this.values.subarray(0, this.length), this.size);
+  }
+}
+
 export function createDraft(mirrored = false, afar = false, smallest: number = DRAFT.lowPitch) {
   const thin = afar ? DRAFT.thinFromAfar : DRAFT.thin;
-  const positions: number[] = [], normals: number[] = [], uvs: number[] = [], colours: number[] = [], skins: number[] = [];
+  const positions = new DraftChannel(3), normals = new DraftChannel(3), uvs = new DraftChannel(2);
+  const colours = new DraftChannel(3), skins = new DraftChannel(4);
   const flip = mirrored ? -1 : 1;
   const windows: DraftWindow[] = [];
   let panes = 0;
   const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
 
+  const normal = new THREE.Vector3(), side = new THREE.Vector3();
+  const second = mirrored ? 2 : 1, third = mirrored ? 1 : 2;
+
   const triangle = (spots: readonly [Spot, Spot, Spot], marks: readonly [Uv, Uv, Uv], style: Skin, pane: Uv = [0, 0]): void => {
-    const [p, q, r] = mirrored ? [spots[0], spots[2], spots[1]] : spots;
-    const [s, t, v] = mirrored ? [marks[0], marks[2], marks[1]] : marks;
+    const p = spots[0], q = spots[second], r = spots[third];
     a.set(p[0] * flip, p[1], p[2]);
     b.set(q[0] * flip, q[1], q[2]);
     c.set(r[0] * flip, r[1], r[2]);
-    const normal = new THREE.Vector3().subVectors(b, a).cross(c.clone().sub(a));
+    normal.subVectors(b, a).cross(side.subVectors(c, a));
     if (normal.lengthSq() < smallest) return;
     normal.normalize();
     colour.set(style.tint ?? DRAFT.white);
-    for (const [spot, mark] of [[a, s], [b, t], [c, v]] as const) {
-      positions.push(spot.x, spot.y, spot.z);
+    const skin = SKIN[style.skin], coat = style.skin === 'glass' ? panes : COAT[style.coat ?? 'fixed'];
+    positions.push(a.x, a.y, a.z);
+    positions.push(b.x, b.y, b.z);
+    positions.push(c.x, c.y, c.z);
+    uvs.push(marks[0][0], marks[0][1]);
+    uvs.push(marks[second][0], marks[second][1]);
+    uvs.push(marks[third][0], marks[third][1]);
+    for (let i = 0; i < 3; i++) {
       normals.push(normal.x, normal.y, normal.z);
-      uvs.push(mark[0], mark[1]);
       colours.push(colour.r, colour.g, colour.b);
-      skins.push(SKIN[style.skin], style.skin === 'glass' ? panes : COAT[style.coat ?? 'fixed'], pane[0], pane[1]);
+      skins.push(skin, coat, pane[0], pane[1]);
     }
   };
 
@@ -87,21 +122,28 @@ export function createDraft(mirrored = false, afar = false, smallest: number = D
     triangle([spots[0], spots[2], spots[3]], [marks[0], marks[2], marks[3]], style, pane);
   };
 
+  const shellVertex = ({ at, normal, mark, tint }: ShellPoint, skin: number): void => {
+    positions.push(at[0], at[1], at[2]);
+    normals.push(normal[0], normal[1], normal[2]);
+    uvs.push(mark[0], mark[1]);
+    colours.push(tint[0], tint[1], tint[2]);
+    skins.push(skin, COAT.fixed, 0, 0);
+  };
+
   const shell = (points: readonly ShellPoint[], faces: readonly (readonly [number, number, number])[], skin: keyof typeof SKIN): void => {
     for (const face of faces) {
-      const [p, q, r] = face.map((i) => points[i]);
+      const p = points[face[0]], q = points[face[1]], r = points[face[2]];
       if (!p || !q || !r) continue;
       a.fromArray(p.at);
       b.fromArray(q.at).sub(a);
       c.fromArray(r.at).sub(a);
-      const [nx, ny, nz] = b.cross(c).toArray(), outward = [p, q, r].reduce((sum, { normal }) => sum + normal[0] * nx + normal[1] * ny + normal[2] * nz, 0);
-      for (const { at, normal, mark, tint } of outward < 0 ? [p, r, q] : [p, q, r]) {
-        positions.push(...at);
-        normals.push(...normal);
-        uvs.push(...mark);
-        colours.push(...tint);
-        skins.push(SKIN[skin], COAT.fixed, 0, 0);
-      }
+      const { x, y, z } = b.cross(c);
+      const outward = p.normal[0] * x + p.normal[1] * y + p.normal[2] * z
+        + q.normal[0] * x + q.normal[1] * y + q.normal[2] * z
+        + r.normal[0] * x + r.normal[1] * y + r.normal[2] * z;
+      shellVertex(p, SKIN[skin]);
+      shellVertex(outward < 0 ? r : q, SKIN[skin]);
+      shellVertex(outward < 0 ? q : r, SKIN[skin]);
     }
   };
 
@@ -289,11 +331,11 @@ export function createDraft(mirrored = false, afar = false, smallest: number = D
 
   const geometry = (): THREE.BufferGeometry => {
     const result = new THREE.BufferGeometry();
-    result.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-    result.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
-    result.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-    result.setAttribute('color', new THREE.Float32BufferAttribute(colours, 3));
-    result.setAttribute('aSkin', new THREE.Float32BufferAttribute(skins, 4));
+    result.setAttribute('position', positions.attribute());
+    result.setAttribute('normal', normals.attribute());
+    result.setAttribute('uv', uvs.attribute());
+    result.setAttribute('color', colours.attribute());
+    result.setAttribute('aSkin', skins.attribute());
     result.computeBoundingSphere();
     result.computeBoundingBox();
     return result;

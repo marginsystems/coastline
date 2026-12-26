@@ -110,8 +110,8 @@ export function moundGeometry(mound: MoundSpec, detail: number = 1): THREE.Buffe
       const angle = (segment / segments) * Math.PI * 2;
       const x = mound.x + Math.cos(angle) * r * mound.rx;
       const z = mound.z + Math.sin(angle) * r * mound.rz;
-      const height = moundSurfaceHeight(mound, x, z);
-      positions.push(x, ring === rings || height <= 0 ? MOUND_MESH.baseDrop : height, z);
+      const height = ring === rings ? 0 : moundSurfaceHeight(mound, x, z);
+      positions.push(x, height <= 0 ? MOUND_MESH.baseDrop : height, z);
     }
   }
   const at = (ring: number, segment: number): number => (ring === 0 ? 0 : 1 + (ring - 1) * segments + (segment % segments));
@@ -516,7 +516,7 @@ function buildGrassLayer(
   return { mesh, patches, quota };
 }
 
-function assembleLushGrass(world: World, baked: BakedGrassField): LushGrass {
+export function assembleLushGrass(world: World, baked: BakedGrassField): LushGrass {
   const fieldTexture = new THREE.DataTexture(
     baked.halfData,
     baked.width,
@@ -620,8 +620,4 @@ function assembleLushGrass(world: World, baked: BakedGrassField): LushGrass {
 
 export function buildLushGrass(world: World): LushGrass {
   return assembleLushGrass(world, bakeGrassField(world));
-}
-
-export async function buildLushGrassAsync(world: World, yieldStep: () => Promise<void>): Promise<LushGrass> {
-  return assembleLushGrass(world, await bakeGrassFieldInSlices(world, yieldStep));
 }

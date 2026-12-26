@@ -367,9 +367,13 @@ function draftHouse(style: HouseStyle, mirrored: boolean, afar: boolean): Draft 
   return draft;
 }
 
-export const residenceGeometry = (style: HouseStyle, mirrored: boolean, afar = false): THREE.BufferGeometry => draftHouse(style, mirrored, afar).geometry();
-
 const drawnWindows = new Map<HouseStyle, readonly DraftWindow[]>();
+
+export function residenceGeometry(style: HouseStyle, mirrored: boolean, afar = false): THREE.BufferGeometry {
+  const draft = draftHouse(style, mirrored, afar);
+  if (!mirrored && !afar) drawnWindows.set(style, draft.windows);
+  return draft.geometry();
+}
 
 export function residenceWindows(style: HouseStyle): readonly DraftWindow[] {
   const known = drawnWindows.get(style);

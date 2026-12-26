@@ -16,7 +16,7 @@ import { ROAD_SECTORS, splitGeometryBySector } from './road-sectors.ts';
 import { sidewalkTraces } from './sidewalk-traces.ts';
 import { buildStreetCorners } from './street-corners.ts';
 import { coveredGaps, otherRoadsCover, trimJunctions, trimJunctionsAsync, zipRun, type TrimmedRibbon } from './road-junctions.ts';
-import { driveCuts, garageApron, sideJunctions, streetConcrete, STREET_EDGE, streetGaps, streetPavement } from './town-curbs.ts';
+import { driveCuts, garageApron, sideJunctions, streetConcrete, STREET_EDGE, streetGaps, streetPavement, type StreetGap, type StreetGaps } from './town-curbs.ts';
 
 export const ROAD_SURFACES = {
   laneMetres: 3.6,
@@ -112,19 +112,39 @@ export interface RoadSurfaces {
   readonly road: ReturnType<typeof createRoadSurface>;
 }
 
-interface RoadBuffers {
-  readonly asphalt: THREE.BufferGeometry[];
-  readonly deck: THREE.BufferGeometry[];
-  readonly paint: THREE.BufferGeometry[];
-  readonly walks: THREE.BufferGeometry[];
-  readonly streetWalks: THREE.BufferGeometry[];
-  readonly curbs: THREE.BufferGeometry[];
-  readonly gutters: THREE.BufferGeometry[];
-  readonly yellow: THREE.BufferGeometry[];
+export interface RoadBuffers<T = THREE.BufferGeometry> {
+  readonly asphalt: T[];
+  readonly deck: T[];
+  readonly paint: T[];
+  readonly walks: T[];
+  readonly streetWalks: T[];
+  readonly curbs: T[];
+  readonly gutters: T[];
+  readonly yellow: T[];
   readonly markers: RoadMarker[];
 }
 
-function appendRoadGeometry(world: World, road: Road, index: number, ribbon: TrimmedRibbon | undefined, crossings: readonly Crossing[], buffers: RoadBuffers, y: number, line: number): void {
+interface PavingCuts {
+  readonly gaps: StreetGaps;
+  readonly left: readonly StreetGap[];
+  readonly right: readonly StreetGap[];
+}
+
+export interface PavingPlan {
+  readonly roads: readonly Road[];
+  readonly cuts: readonly PavingCuts[];
+}
+
+function pavingCuts(world: World, road: Road, crossings: readonly Crossing[]): PavingCuts {
+  const gaps = streetGaps(world, road, crossings);
+  return { gaps, left: driveCuts(world, road, -1, gaps), right: driveCuts(world, road, 1, gaps) };
+}
+
+export function planPaving(world: World, crossings: readonly Crossing[]): PavingPlan {
+  return { roads: world.roads, cuts: world.roads.map((road) => pavingCuts(world, road, crossings)) };
+}
+
+function appendRoadGeometry(roads: readonly Road[], road: Road, index: number, ribbon: TrimmedRibbon | undefined, cuts: PavingCuts, buffers: RoadBuffers, y: number, line: number): void {
   const look = ROAD_SURFACES;
   const hw = road.halfWidth;
   if (road.kind === 'pier') {
@@ -133,12 +153,11 @@ function appendRoadGeometry(world: World, road: Road, index: number, ribbon: Tri
   }
   if (ribbon) buffers.asphalt.push(ribbonGeometry(ribbon, y, ROAD.tileMetres, [hw * TOWN.loopLateral, hw - look.lineInset, index]));
   const inner = hw - (road.kind === 'street' ? look.gutterLineInset : look.lineInset) - look.lineWidth;
-  const nearby = crossings.filter((crossing) => crossing.road === road);
-  const gaps = streetGaps(world, road, crossings);
+  const { gaps } = cuts;
   const breaks = gaps.junctions;
-  const crossingCuts = nearby.map((crossing) => [crossing.s, look.crossingGap] as const);
+  const crossingCuts = gaps.crossings.map(([s]) => [s, look.crossingGap] as const);
   const paintGaps = [...breaks, ...crossingCuts];
-  const others = otherRoadsCover(world.roads, road);
+  const others = otherRoadsCover(roads, road);
   const clear = (from: number, to: number): ((s: number) => boolean) => {
     const cuts = [...paintGaps, ...coveredGaps(road, others, from, to)];
     return (s) => !cuts.some(([at, span]) => {
@@ -155,7 +174,7 @@ function appendRoadGeometry(world: World, road: Road, index: number, ribbon: Tri
   if (road.kind !== 'street') return;
   const curbCrossings = gaps.crossings;
   for (const side of [1, -1]) {
-    const edge = streetPavement(road, side, y, sideJunctions(gaps, side), curbCrossings, driveCuts(world, road, side, gaps));
+    const edge = streetPavement(road, side, y, sideJunctions(gaps, side), curbCrossings, side < 0 ? cuts.left : cuts.right);
     buffers.walks.push(edge.walk);
     buffers.streetWalks.push(edge.walk);
     buffers.curbs.push(edge.curb);
@@ -270,33 +289,49 @@ function emptyRoadBuffers(): RoadBuffers {
   return { asphalt: [], deck: [], paint: [], walks: [], streetWalks: [], curbs: [], gutters: [], yellow: [], markers: [] };
 }
 
-export function buildRoads(world: World, reflection: PlanarReflection, crossings: readonly Crossing[]): RoadSurfaces {
-  const look = ROAD_SURFACES;
-  const surface = createRoadSurface(reflection, look.laneMetres, look.shoulderMetres, 1, true, townBridge(world));
+export function paveRoads({ roads, cuts }: PavingPlan): RoadBuffers {
   const buffers = emptyRoadBuffers();
   const y = groundLift('pavement'), line = y + groundLift('paint');
-  const ribbons = trimJunctions(world.roads);
-  world.roads.forEach((road, index) => appendRoadGeometry(world, road, index, ribbons[index], crossings, buffers, y, line));
-  appendCorners(world, crossings, buffers, y);
+  const ribbons = trimJunctions(roads);
+  roads.forEach((road, index) => {
+    const cut = cuts[index];
+    if (!cut) throw new Error('Missing road paving cuts');
+    appendRoadGeometry(roads, road, index, ribbons[index], cut, buffers, y, line);
+  });
+  return buffers;
+}
+
+function assembleRoads(world: World, reflection: PlanarReflection, crossings: readonly Crossing[], buffers: RoadBuffers): RoadSurfaces {
+  const look = ROAD_SURFACES;
+  const surface = createRoadSurface(reflection, look.laneMetres, look.shoulderMetres, 1, true, townBridge(world));
+  appendCorners(world, crossings, buffers, groundLift('pavement'));
   return finalizeRoadSurfaces(world, surface, buffers);
 }
 
-export async function buildRoadsAsync(world: World, reflection: PlanarReflection, crossings: readonly Crossing[], yieldStep: () => Promise<void>): Promise<RoadSurfaces> {
-  const look = ROAD_SURFACES;
-  const surface = createRoadSurface(reflection, look.laneMetres, look.shoulderMetres, 1, true, townBridge(world));
+export function buildRoads(world: World, reflection: PlanarReflection, crossings: readonly Crossing[]): RoadSurfaces {
+  return assembleRoads(world, reflection, crossings, paveRoads(planPaving(world, crossings)));
+}
+
+export async function buildRoadsAsync(
+  world: World,
+  reflection: PlanarReflection,
+  crossings: readonly Crossing[],
+  yieldStep: () => Promise<void>,
+  prepared: RoadBuffers | null = null,
+): Promise<RoadSurfaces> {
+  if (prepared) return assembleRoads(world, reflection, crossings, prepared);
   const buffers = emptyRoadBuffers();
   const y = groundLift('pavement'), line = y + groundLift('paint');
   const ribbons = await trimJunctionsAsync(world.roads, yieldStep);
-  let sliceEnd = performance.now() + look.sliceMs;
+  let sliceEnd = performance.now() + ROAD_SURFACES.sliceMs;
   for (let index = 0; index < world.roads.length; index++) {
     const road = world.roads[index];
-    if (road) appendRoadGeometry(world, road, index, ribbons[index], crossings, buffers, y, line);
+    if (road) appendRoadGeometry(world.roads, road, index, ribbons[index], pavingCuts(world, road, crossings), buffers, y, line);
     if (performance.now() >= sliceEnd && index + 1 < world.roads.length) {
       await yieldStep();
-      sliceEnd = performance.now() + look.sliceMs;
+      sliceEnd = performance.now() + ROAD_SURFACES.sliceMs;
     }
   }
   await yieldStep();
-  appendCorners(world, crossings, buffers, y);
-  return finalizeRoadSurfaces(world, surface, buffers);
+  return assembleRoads(world, reflection, crossings, buffers);
 }

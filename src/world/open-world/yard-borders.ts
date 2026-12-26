@@ -7,7 +7,7 @@ import { groundLift } from '../ground-layers.ts';
 import { between, seededRandom, type Random } from '../random.ts';
 import { cornerBeds, type CornerBed } from './corner-beds.ts';
 import { frontBeds } from './front-beds.ts';
-import { cutAway, type Spot } from './polygon-cut.ts';
+import { cutAway, earlierOverlaps, ringBounds, type Spot } from './polygon-cut.ts';
 import type { Crown } from './setback-planting.ts';
 
 export const YARD_BORDER = {
@@ -51,18 +51,19 @@ export function yardBeds(lot: HouseLot): Bounds[] {
 
 const corners = ({ minX, maxX, minZ, maxZ }: Bounds): Spot[] => [[minX, maxZ], [maxX, maxZ], [maxX, minZ], [minX, minZ]];
 
-const around = (ring: readonly Spot[]): Bounds => {
-  const xs = ring.map(([x]) => x), zs = ring.map(([, z]) => z);
-  return { minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs) };
-};
-
 export function tiledBeds(lots: readonly HouseLot[], laid: readonly (readonly Spot[])[], corner: readonly CornerBed[] = []): Spot[][] {
   const paved = lots.flatMap(({ drive, path }) => [drive, path].flatMap((pad) => pad ? [corners(padBounds(pad))] : []));
-  const taken = [...paved, ...laid].map((ring) => ({ ring, bounds: around(ring) }));
-  return [...lots.flatMap((lot) => [...yardBeds(lot), ...frontBeds(lot).map(({ bounds }) => bounds)]), ...corner.map(({ bounds }) => bounds)].flatMap((bed) => {
-    let pieces = [corners(bed)];
-    for (const { ring, bounds } of taken) if (boundsTouch(bed, bounds, 0)) pieces = pieces.flatMap((piece) => cutAway(piece, ring));
-    taken.push({ ring: corners(bed), bounds: bed });
+  const beds = [...lots.flatMap((lot) => [...yardBeds(lot), ...frontBeds(lot).map(({ bounds }) => bounds)]), ...corner.map(({ bounds }) => bounds)];
+  const taken = [...paved, ...laid];
+  const overlaps = earlierOverlaps([...taken.map(ringBounds), ...beds], taken.length);
+  return beds.flatMap((bed) => {
+    const outline = corners(bed);
+    let pieces = [outline];
+    for (const index of overlaps[taken.length] ?? []) {
+      const ring = taken[index];
+      if (ring) pieces = pieces.flatMap((piece) => cutAway(piece, ring));
+    }
+    taken.push(outline);
     return pieces;
   });
 }

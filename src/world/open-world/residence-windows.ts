@@ -95,12 +95,14 @@ function insideOf(window: DraftWindow, walls: readonly RoomWall[]): RoomWindow |
 export function roomWindows(drawn: readonly DraftWindow[], walls: readonly RoomWall[], furniture: readonly RoomPiece[], partitions: readonly RoomPiece[]): RoomWindow[] {
   const placed = drawn.flatMap((window) => insideOf(window, walls) ?? [])
     .filter((window) => !partitions.some((piece) => coversWindow(window, piece)) && hiddenShare(window, furniture) <= ROOM_WINDOWS.cover.share);
+  const obstacles = [...furniture, ...partitions];
   return placed.map((window) => {
     const { wall, along, width } = window, { room } = ROOM_WINDOWS.curtain, from = along - width / 2 - room, to = along + width / 2 + room;
+    const curtain = { ...window, width: width + room * 2, height: window.height + 0.3 };
     const free = !wall.garage && from > wall.from && to < wall.to
       && !(wall.opening && to > wall.opening.lo && from < wall.opening.hi)
       && !placed.some((other) => other !== window && other.wall === wall && Math.abs(other.y - window.y) < (other.height + window.height) / 2 && Math.abs(other.along - along) < (other.width + width) / 2 + room * 2)
-      && ![...furniture, ...partitions].some((piece) => coversWindow({ ...window, width: width + room * 2, height: window.height + 0.3 }, piece, 0.2));
+      && !obstacles.some((piece) => coversWindow(curtain, piece, 0.2));
     return { ...window, curtains: free };
   });
 }
