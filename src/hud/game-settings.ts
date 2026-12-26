@@ -1,7 +1,10 @@
+import { SPEED_UNITS, type SpeedUnit } from './speed-units.ts';
+
 export type WeatherMode = 'dynamic' | 'clear' | 'rain';
 export type LightingMode = 'cycle' | 'afternoon' | 'sunset' | 'night';
 
 export interface GameSettings {
+  readonly speedUnit: SpeedUnit;
   readonly renderScale: number;
   readonly autoScale: boolean;
   readonly fovOffset: number;
@@ -27,6 +30,7 @@ const WEATHER_MODES: readonly WeatherMode[] = ['dynamic', 'clear', 'rain'];
 const LIGHTING_MODES: readonly LightingMode[] = ['cycle', 'afternoon', 'sunset', 'night'];
 
 export const DEFAULT_SETTINGS: GameSettings = {
+  speedUnit: 'km/h',
   renderScale: 1,
   autoScale: true,
   fovOffset: 0,
@@ -101,6 +105,7 @@ export function parseSettings(stored: string | null): GameSettings {
     const version: unknown = 'version' in value ? Reflect.get(value, 'version') : undefined;
     const currentLook = typeof version === 'number' && version >= SETTINGS_SCHEMA.lookVersion;
     return {
+      speedUnit: readChoice(value, 'speedUnit', SPEED_UNITS, DEFAULT_SETTINGS.speedUnit),
       renderScale: readNumber(value, 'renderScale', DEFAULT_SETTINGS.renderScale, SETTING_LIMITS.renderScale),
       autoScale: readFlag(value, 'autoScale', DEFAULT_SETTINGS.autoScale),
       fovOffset: readNumber(value, 'fovOffset', DEFAULT_SETTINGS.fovOffset, SETTING_LIMITS.fovOffset),

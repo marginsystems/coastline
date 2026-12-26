@@ -5,6 +5,7 @@ import { createSwapText } from './swap-text.ts';
 import { PVP_RULES } from '../multiplayer-pvp.ts';
 import type { RemoteActorView } from '../net-session.ts';
 import { createCareerBoardSection } from './career-hud.ts';
+import { formatSpeed, type SpeedUnit } from './speed-units.ts';
 
 export const LOBBY_BOARD = {
   mostWantedKills: PVP_RULES.mostWantedKills,
@@ -23,6 +24,7 @@ export interface LobbySelfView {
   readonly bestSprintSeconds?: number | null;
   readonly bestJumpMetres?: number;
   readonly bestSpeedKmh?: number;
+  readonly speedUnit?: SpeedUnit;
   readonly bestDriftZoneScore?: number;
   readonly medalSummary?: MedalSummary;
   readonly career?: CareerState;
@@ -96,7 +98,7 @@ export function buildLobbyRecords(self: LobbySelfView): readonly LobbyRecordTile
   return [
     { label: 'SPRINT PB', value: sprint !== undefined && sprint !== null ? `${sprint.toFixed(1)}s` : '--', achieved: sprint !== undefined && sprint !== null },
     { label: 'BEST JUMP', value: jump > 0 ? `${jump}m` : '--', achieved: jump > 0 },
-    { label: 'SPEED TRAP', value: trap > 0 ? `${trap} KM/H` : '--', achieved: trap > 0 },
+    { label: 'SPEED TRAP', value: trap > 0 ? formatSpeed(trap, self.speedUnit ?? 'km/h').toUpperCase() : '--', achieved: trap > 0 },
     { label: 'DRIFT ZONE', value: dz > 0 ? dz.toLocaleString('en-US') : '--', achieved: dz > 0 },
   ];
 }
@@ -114,7 +116,7 @@ export function formatLobbyFooter(self: LobbySelfView): string {
     parts.push(`JUMP ${self.bestJumpMetres}m`);
   }
   if (self.bestSpeedKmh && self.bestSpeedKmh > 0) {
-    parts.push(`TRAP ${self.bestSpeedKmh} KM/H`);
+    parts.push(`TRAP ${formatSpeed(self.bestSpeedKmh, self.speedUnit ?? 'km/h').toUpperCase()}`);
   }
   if (self.bestDriftZoneScore && self.bestDriftZoneScore > 0) {
     parts.push(`DZ ${self.bestDriftZoneScore.toLocaleString('en-US')}`);

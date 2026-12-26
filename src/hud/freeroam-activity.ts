@@ -18,6 +18,7 @@ import {
   type CareerStats,
 } from '../../sim/career-rep.ts';
 import {
+  CONTRACT_RULES,
   createContractState,
   formatContractHud,
   stepContract,
@@ -76,6 +77,8 @@ import { readStorage, writeStorage } from '../page.ts';
 import type { WaypointTarget } from './combat-indicators.ts';
 import type { NameTagView } from './name-tags.ts';
 import type { RainlineHud } from './rainline-hud.ts';
+import { displaySpeed, formatSpeed, preciseMph, type SpeedUnit } from './speed-units.ts';
+import { createSwapText } from './swap-text.ts';
 import { createSprintGhostSession } from './sprint-ghost-hud.ts';
 import { sprintProgress, type SprintProgress } from './sprint-progress.ts';
 import type { MapDot } from './world-hud.ts';
@@ -136,12 +139,22 @@ export function sprintGateTone(splitDelta: number | null): 'best' | 'good' {
   return splitDelta !== null && splitDelta < 0 ? 'best' : 'good';
 }
 
-export function formatNearMissToast(combo: number, speedKmh: number, reward: number): string {
-  return `NEAR MISS ×${combo}  ·  ${speedKmh} km/h  ·  +$${reward}`;
+export function formatNearMissToast(combo: number, speedKmh: number, reward: number, unit: SpeedUnit = 'km/h'): string {
+  return `NEAR MISS ×${combo}  ·  ${formatSpeed(speedKmh, unit)}  ·  +$${reward}`;
 }
 
-export function formatSpeedTrapMissToast(trapName: string, speedKmh: number, targetKmh: number): string {
-  return `SPEED TRAP  ·  ${trapName}  ·  ${speedKmh} / ${targetKmh} km/h needed for ★`;
+export function formatSpeedTrapMissToast(trapName: string, speedKmh: number, targetKmh: number, unit: SpeedUnit = 'km/h'): string {
+  const speed = displaySpeed(speedKmh, unit);
+  const target = displaySpeed(targetKmh, unit);
+  const comparison = unit === 'mph' && speed === target
+    ? `${preciseMph(speedKmh)} / ${preciseMph(targetKmh)}`
+    : `${speed} / ${target}`;
+  return `SPEED TRAP  ·  ${trapName}  ·  ${comparison} ${unit} needed for ★`;
+}
+
+export function formatContractTitle(title: string, unit: SpeedUnit): string {
+  const threshold = CONTRACT_RULES.highSpeedThresholdKmh;
+  return unit === 'km/h' ? title : title.replace(`${threshold}+ km/h`, `${displaySpeed(threshold, unit)}+ ${unit}`);
 }
 
 export function shouldAnnounceNearMissFeat(prevCombo: number, nextCombo: number): boolean {
@@ -227,11 +240,10 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
   contractHead.append(contractKicker, contractReward);
   const contractBody = document.createElement('div');
   contractBody.className = 'of-contract-body';
-  const contractTitle = document.createElement('span');
-  contractTitle.className = 'of-contract-title';
+  const contractTitle = createSwapText('of-contract-title');
   const contractProg = document.createElement('span');
   contractProg.className = 'of-contract-prog';
-  contractBody.append(contractTitle, contractProg);
+  contractBody.append(contractTitle.element, contractProg);
   const contractTrack = document.createElement('div');
   contractTrack.className = 'of-contract-track';
   const contractFill = document.createElement('div');
@@ -316,6 +328,7 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
       deps.hud.toast(`COURSE  ·  ${formatSprintCourseLabel(next, sprint.bestTimes[next.id])}  ·  [J] Start`, 'good');
     },
     step(vehicle, driving, alive, traffic, carImpact, elapsedSeconds, dt) {
+      const speedUnit = deps.hud.menu.settings.speedUnit;
       if (flashTimer > 0) {
         flashTimer = Math.max(0, flashTimer - dt);
         if (flashTimer === 0) flashOverlay.classList.remove('show');
@@ -430,16 +443,17 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
           const medalGain = claimMedal(`trap-${trapEvt.trapId}`, starsToMedal(trapEvt.stars), trapEvt.trapName);
           const totalReward = trapEvt.reward + (medalGain?.bonusCash ?? 0);
           const starStr = '★'.repeat(trapEvt.stars);
+          const trapSpeed = formatSpeed(trapEvt.speedKmh, speedUnit);
           const tags = [medalGain?.label ?? null, trapEvt.newBest ? 'NEW PB' : null].filter(Boolean).join('  ·  ');
           deps.hud.toast(
-            `SPEED TRAP  ·  ${trapEvt.trapName}  ·  ${trapEvt.speedKmh} km/h  ${starStr}${tags ? `  ·  ${tags}` : ''}  ·  +$${totalReward}`,
+            `SPEED TRAP  ·  ${trapEvt.trapName}  ·  ${trapSpeed}  ${starStr}${tags ? `  ·  ${tags}` : ''}  ·  +$${totalReward}`,
             trapEvt.stars >= 2 || trapEvt.newBest || medalGain !== null ? 'best' : 'good',
           );
           if (trapEvt.stars >= ACTIVITY_MARKERS.featMinTrapStars) {
             deps.onFeat?.(`${trapEvt.speedKmh} km/h at ${trapEvt.trapName} ${starStr}`);
           }
         } else if (trapEvt?.kind === 'speed-trap-miss') {
-          deps.hud.toast(formatSpeedTrapMissToast(trapEvt.trapName, trapEvt.speedKmh, trapEvt.targetKmh), 'bad');
+          deps.hud.toast(formatSpeedTrapMissToast(trapEvt.trapName, trapEvt.speedKmh, trapEvt.targetKmh, speedUnit), 'bad');
         }
 
         const prevNearMissCombo = nearMiss.combo;
@@ -460,7 +474,7 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
           frameNearMisses = 1;
           awardCash(nmEvt.reward);
           deps.combatSfx.playNearMiss(nmEvt.combo);
-          deps.hud.toast(formatNearMissToast(nmEvt.combo, nmEvt.speedKmh, nmEvt.reward), nmEvt.combo >= 3 ? 'best' : 'good');
+          deps.hud.toast(formatNearMissToast(nmEvt.combo, nmEvt.speedKmh, nmEvt.reward, speedUnit), nmEvt.combo >= 3 ? 'best' : 'good');
           if (shouldAnnounceNearMissFeat(prevNearMissCombo, nmEvt.combo)) {
             deps.onFeat?.(`×${nmEvt.combo} Near Miss Streak at ${nmEvt.speedKmh} km/h`);
           }
@@ -534,18 +548,19 @@ export function createFreeroamActivity(deps: FreeroamActivityDeps): FreeroamActi
       pendingDriftPoints = 0;
       pendingKills = 0;
       if (contractEvt) {
+        const completedTitle = formatContractTitle(contractEvt.title, speedUnit);
         awardCash(contractEvt.reward);
         deps.onCareerAward?.(CAREER_REP.awards.contractComplete, 'Street Contract', { contracts: 1 });
         deps.audio.play('score-bank', ACTIVITY_AUDIO.finishVolume);
-        deps.hud.toast(`CONTRACT COMPLETE  ·  ${contractEvt.title}  ·  +$${contractEvt.reward}`, 'best');
+        deps.hud.toast(`CONTRACT COMPLETE  ·  ${completedTitle}  ·  +$${contractEvt.reward}`, 'best');
         deps.onFeat?.(`Contract · ${contractEvt.title}`);
       }
       const cHud = formatContractHud(contracts);
-      const nextContractKey = `${cHud.coolingDown ? 1 : 0}|${cHud.title}|${cHud.progressText}|${cHud.ratio.toFixed(2)}`;
+      const nextContractKey = `${speedUnit}|${cHud.coolingDown ? 1 : 0}|${cHud.title}|${cHud.progressText}|${cHud.ratio.toFixed(2)}`;
       if (nextContractKey !== lastContractKey) {
         lastContractKey = nextContractKey;
         contractCard.classList.toggle('cooling', cHud.coolingDown);
-        contractTitle.textContent = cHud.coolingDown ? 'Next contract incoming…' : cHud.title;
+        contractTitle.set(cHud.coolingDown ? 'Next contract incoming…' : formatContractTitle(cHud.title, speedUnit));
         contractProg.textContent = cHud.coolingDown ? '' : cHud.progressText;
         contractReward.textContent = cHud.coolingDown ? '' : `+$${cHud.reward}`;
         contractFill.style.transform = `scaleX(${cHud.coolingDown ? 0 : cHud.ratio.toFixed(3)})`;

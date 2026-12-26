@@ -537,7 +537,7 @@ export function createFrameLoop(deps: FrameLoopDeps): () => void {
     state.copFleet?.update(copList, state.elapsed, stage.camera, exhaustOffer);
 
     const axes = stage.camera.matrixWorld.elements;
-    livingCity.stepAndDraw({ trafficView, worldTime: atmo.worldTime, daylight, elapsed: state.elapsed, dt, focusX, focusZ, heroX: isDriving && heroVeh ? heroVeh.car.x : player.x, heroZ: isDriving && heroVeh ? heroVeh.car.z : player.z, heroYaw: heroVeh?.car.yaw, heroKind: heroVeh?.kind, heroSpeed: heroVeh?.car.speed ?? 0, isDriving, rain: atmo.rain, talking: player.gesture === 'talk', remotes, rightX: axes[0] ?? 1, rightZ: axes[2] ?? 0, exhaustOffer });
+    livingCity.stepAndDraw({ speedUnit: hud.menu.settings.speedUnit, trafficView, worldTime: atmo.worldTime, daylight, elapsed: state.elapsed, dt, focusX, focusZ, heroX: isDriving && heroVeh ? heroVeh.car.x : player.x, heroZ: isDriving && heroVeh ? heroVeh.car.z : player.z, heroYaw: heroVeh?.car.yaw, heroKind: heroVeh?.kind, heroSpeed: heroVeh?.car.speed ?? 0, isDriving, rain: atmo.rain, talking: player.gesture === 'talk', remotes, rightX: axes[0] ?? 1, rightZ: axes[2] ?? 0, exhaustOffer });
     openWorld.activity.draw(focusX, focusZ, tier.treeDetailMetres, state.elapsed, stage.camera, exhaustOffer, (offer) => {
       livingCity.offerWalkers(offer, focusX, focusZ);
       let ejectSlot = 0;
@@ -640,7 +640,8 @@ export function createFrameLoop(deps: FrameLoopDeps): () => void {
       name: playerName, kills: human.kills, streak: human.streak, bestStreak: human.bestStreak,
       cash: human.cash, bounties: sim.bounty.completed, driving: isDriving, paint: heroVeh?.paint ?? state.heroPaint,
       bestSprintSeconds: freeroamActivity.bestSprintSeconds(), bestJumpMetres: freeroamActivity.bestJumpMetres(),
-      bestSpeedKmh: freeroamActivity.bestSpeedKmh(), bestDriftZoneScore: freeroamActivity.bestDriftZoneScore(),
+      bestSpeedKmh: freeroamActivity.bestSpeedKmh(), speedUnit: hud.menu.settings.speedUnit,
+      bestDriftZoneScore: freeroamActivity.bestDriftZoneScore(),
       medalSummary: freeroamActivity.medalSummary(), career: career.state,
     }, remotes, focusX, focusZ);
     onFootHud.update(

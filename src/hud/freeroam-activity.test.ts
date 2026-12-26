@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { STREET_CONTRACTS } from '../../sim/street-contracts.ts';
 import { SUPPLY_DROP } from '../../sim/supply-drops.ts';
 import {
   ACTIVITY_MARKERS,
   farDropDot,
+  formatContractTitle,
   formatDriftZoneProgress,
   formatNearMissToast,
   formatSpeedTrapMissToast,
@@ -39,6 +41,26 @@ test('formatSprintStartToast and sprintGateTone reflect par time and PB split pa
   assert.equal(shouldAnnounceNearMissFeat(3, 4), false);
   assert.equal(shouldAnnounceNearMissFeat(4, 5), true);
   assert.equal(shouldAnnounceNearMissFeat(5, 5), false);
+});
+
+test('mph feedback keeps near misses and speed traps readable across rounding boundaries', () => {
+  assert.equal(formatNearMissToast(5, 154, 150, 'mph'), 'NEAR MISS ×5  ·  96 mph  ·  +$150');
+  assert.equal(
+    formatSpeedTrapMissToast('Main Street Strip', 106, 115, 'mph'),
+    'SPEED TRAP  ·  Main Street Strip  ·  66 / 71 mph needed for ★',
+  );
+  assert.equal(
+    formatSpeedTrapMissToast('Main Street Strip', 114, 115, 'mph'),
+    'SPEED TRAP  ·  Main Street Strip  ·  70.8 / 71.5 mph needed for ★',
+  );
+});
+
+test('only the speed contract changes its displayed target in mph', () => {
+  for (const contract of STREET_CONTRACTS) {
+    assert.equal(formatContractTitle(contract.title, 'km/h'), contract.title);
+    const expected = contract.kind === 'high-speed' ? 'PCH Velocity (87+ mph)' : contract.title;
+    assert.equal(formatContractTitle(contract.title, 'mph'), expected);
+  }
 });
 
 test('a supply drop is tagged in the world only when it is close enough to walk to', () => {

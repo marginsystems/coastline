@@ -9,6 +9,7 @@ import { DRIVE_HUD_HINTS, driveHudPresentation, type DriveHudMode } from './flig
 import { createHudIcon, type HudIconName } from './icons.ts';
 import { createGameMenu, type GameMenu } from './game-menu.ts';
 import { createRadioControl } from './radio-control.ts';
+import { displaySpeed } from './speed-units.ts';
 import { createSwapText } from './swap-text.ts';
 import { createTuneControl } from './tune-control.ts';
 import '../styles/drive-telemetry.css';
@@ -159,6 +160,8 @@ export function createRainlineHud(root: HTMLElement): RainlineHud {
 
   const toast = createSwapText('toast');
 
+  const storage = localStorageOrNull();
+  const menu = createGameMenu(storage);
   const speedo = make('div', 'panel speedo');
   const draftTag = make('div', 'draft-tag');
   draftTag.append(createHudIcon('slipstream', 'hud-icon draft-icon'), make('span', '', 'SLIPSTREAM'));
@@ -169,7 +172,8 @@ export function createRainlineHud(root: HTMLElement): RainlineHud {
   gearBadge.append(gearCaption, gear.element);
   const speedReadout = make('div', 'speed-readout');
   const speed = make('div', 'speed', '0');
-  speedReadout.append(speed, make('div', 'unit', 'KM/H'));
+  const speedUnit = createSwapText('unit', menu.settings.speedUnit.toUpperCase());
+  speedReadout.append(speed, speedUnit.element);
   speedRow.append(gearBadge, speedReadout);
   const rpmMeter = makeMeter('rpm', 'RPM', 'rpm', '1.0k');
   const nitroMeter = makeMeter('nitro', 'Nitro', 'boost', 'READY');
@@ -177,9 +181,7 @@ export function createRainlineHud(root: HTMLElement): RainlineHud {
   const telemetry = createDriveTelemetry();
   speedo.append(draftTag, speedRow, rpmMeter.root, nitroMeter.root, damageMeter.root, telemetry.element);
 
-  const storage = localStorageOrNull();
   const audio = createAudioControl(storage);
-  const menu = createGameMenu(storage);
   const tune = createTuneControl(storage);
   menu.appendSection('Handling', tune.element);
   const settingsToggle = make('button', 'settings-toggle');
@@ -283,7 +285,9 @@ export function createRainlineHud(root: HTMLElement): RainlineHud {
         cruising = cruise;
         exitHint.classList.toggle('cruising', cruise);
       }
-      const speedText = String(Math.round(view.speedKmh));
+      const unit = menu.settings.speedUnit;
+      speedUnit.set(unit.toUpperCase());
+      const speedText = String(displaySpeed(view.speedKmh, unit));
       if (speedText !== lastSpeedText) { lastSpeedText = speedText; speed.textContent = speedText; }
       gear.set(pres.badgeValue);
       const rpmText = pres.rpmPercent

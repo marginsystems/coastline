@@ -3,6 +3,7 @@ import { Vector3, type PerspectiveCamera } from 'three';
 import { createDrivingLab, readLabMemory, type DrivingLab } from '../../sim/world/driving-lab.ts';
 import type { CitizenSim } from '../../sim/world/citizen-state.ts';
 import { isDrivingPhase } from '../../sim/world/citizen-spawn.ts';
+import { formatSpeed, type SpeedUnit } from './speed-units.ts';
 import type { GameMenu } from './game-menu.ts';
 
 const LAB = {
@@ -109,7 +110,7 @@ export function createLabHud(root: HTMLElement, lab: DrivingLab, camera: Perspec
   };
   if (!lab.direct) window.addEventListener('pagehide', save);
   const point = new Vector3();
-  return (sim: CitizenSim, x: number, z: number, elapsed: number, driving: boolean) => {
+  return (sim: CitizenSim, x: number, z: number, elapsed: number, driving: boolean, speedUnit: SpeedUnit = 'km/h') => {
     let distance: number = LAB.reach;
     let focus;
     for (const a of sim.active.values()) {
@@ -138,7 +139,7 @@ export function createLabHud(root: HTMLElement, lab: DrivingLab, camera: Perspec
       if (elapsed < next) return;
       next = elapsed + LAB.updateInterval;
       title.textContent = 'AI LAB  /  DIRECT RL';
-      reading.textContent = focus ? '#' + focus.id + ' · ' + Math.round(distance) + ' m · ' + Math.round(focus.speed * 3.6) + ' km/h'
+      reading.textContent = focus ? '#' + focus.id + ' · ' + Math.round(distance) + ' m · ' + formatSpeed(focus.speed * 3.6, speedUnit)
         : 'Find a commuter and block their lane';
       const cmd = focus && lab.commands.get(focus.id);
       controls.hidden = !cmd;

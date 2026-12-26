@@ -1,3 +1,4 @@
+import { SPEED_UNITS } from './speed-units.ts';
 import { createSwapText } from './swap-text.ts';
 import { DEFAULT_SETTINGS, formatFovOffset, formatLighting, formatRenderScale, formatSensitivity, formatWeather, parseSettings, serializeSettings, SETTINGS_STORAGE_KEY, stepFovOffset, stepLighting, stepRenderScale, stepSensitivity, stepWeather, type GameSettings } from './game-settings.ts';
 
@@ -112,13 +113,13 @@ export function createGameMenu(storage: Storage | null): GameMenu {
     return wrap;
   };
 
-  const toggle = (read: () => boolean, write: (on: boolean) => GameSettings, label: string): HTMLElement => {
+  const toggle = (read: () => boolean, write: (on: boolean) => GameSettings, label: string, labels: readonly [string, string] = ['On', 'Off']): HTMLElement => {
     const group = make('div', 'game-menu-segment');
     group.setAttribute('role', 'radiogroup');
     group.setAttribute('aria-label', label);
     const thumb = make('span', 'game-menu-thumb');
     group.append(thumb);
-    const options = [{ on: true, text: 'On' }, { on: false, text: 'Off' }].map(({ on, text }) => {
+    const options = [{ on: true, text: labels[0] }, { on: false, text: labels[1] }].map(({ on, text }) => {
       const button = make('button', 'game-menu-option', text);
       button.type = 'button';
       button.setAttribute('role', 'radio');
@@ -145,6 +146,11 @@ export function createGameMenu(storage: Storage | null): GameMenu {
   };
 
   const display = section('Display');
+  row(display, 'Speed units', toggle(
+    () => settings.speedUnit === SPEED_UNITS[0],
+    (metric) => ({ ...settings, speedUnit: metric ? SPEED_UNITS[0] : SPEED_UNITS[1] }),
+    'Speed units', SPEED_UNITS,
+  ));
   row(display, 'Lighting', stepper(() => settings.lighting, stepLighting, formatLighting, (lighting) => ({ ...settings, lighting }), 'lighting'));
   row(display, 'Weather', stepper(() => settings.weather, stepWeather, formatWeather, (weather) => ({ ...settings, weather }), 'weather'));
   row(display, 'Render scale', stepper(() => settings.renderScale, stepRenderScale, formatRenderScale, (renderScale) => ({ ...settings, renderScale }), 'render scale'));

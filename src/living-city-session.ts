@@ -6,6 +6,7 @@ import { VEHICLES } from '../sim/world/vehicle-contact.ts';
 import { createCitizenVoices, type VoicePlayer } from './audio/citizen-voices.ts';
 import { createSpeechChannel } from './audio/speech-channel.ts';
 import { createSpeechCaption } from './hud/speech-caption.ts';
+import type { SpeedUnit } from './hud/speed-units.ts';
 import { createLabHud } from './hud/driving-lab.ts';
 import type { DrivingLab } from '../sim/world/driving-lab.ts';
 import type { TrafficPlayback } from '../net/contact-playback.ts';
@@ -84,6 +85,7 @@ export interface LivingCityFrame {
   readonly heroYaw?: number;
   readonly heroKind?: Vehicle['kind'];
   readonly heroSpeed: number;
+  readonly speedUnit?: SpeedUnit;
   readonly isDriving: boolean;
   readonly rain?: number;
   readonly talking?: boolean;
@@ -425,7 +427,7 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
         openWorld.refreshParkedCars?.(frame.focusX, frame.focusZ);
       }
 
-      drawLab?.(activity.sim, frame.heroX, frame.heroZ, frame.elapsed, frame.isDriving);
+      drawLab?.(activity.sim, frame.heroX, frame.heroZ, frame.elapsed, frame.isDriving, frame.speedUnit);
       activity.draw(frame.focusX, frame.focusZ, frame.elapsed, stage.camera, frame.exhaustOffer);
       const nearby = frame.isDriving ? null : activity.nearestHudInfo(frame.focusX, frame.focusZ);
       clockHud.update(frame.worldTime, activity.activeCount, nearby);

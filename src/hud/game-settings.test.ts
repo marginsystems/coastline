@@ -24,6 +24,19 @@ test('a new player starts in the live day/night cycle', () => {
   assert.equal(DEFAULT_SETTINGS.weather, 'dynamic');
 });
 
+test('speed units default to km/h for old or malformed saves and round-trip independently of other preferences', () => {
+  assert.equal(DEFAULT_SETTINGS.speedUnit, 'km/h');
+  const saved = { version: 3, lighting: 'sunset', weather: 'clear', showFps: false };
+  const metric = { ...DEFAULT_SETTINGS, lighting: 'sunset', weather: 'clear', showFps: false } as const;
+  assert.deepEqual(parseSettings(JSON.stringify(saved)), metric);
+  for (const speedUnit of ['knots', 1, null]) {
+    assert.deepEqual(parseSettings(JSON.stringify({ ...saved, speedUnit })), metric);
+  }
+  const imperial = parseSettings(serializeSettings({ ...metric, speedUnit: 'mph' }));
+  assert.deepEqual(imperial, { ...metric, speedUnit: 'mph' });
+  assert.deepEqual(parseSettings(serializeSettings({ ...imperial, speedUnit: 'km/h' })), metric);
+});
+
 test('settings saved before the live cycle move to it once, then keep the player choice', () => {
   const old = parseSettings(JSON.stringify({ version: 2, fovOffset: 5, weather: 'rain', lighting: 'night' }));
   assert.equal(old.lighting, 'cycle');

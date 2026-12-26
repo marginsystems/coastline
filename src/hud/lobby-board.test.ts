@@ -57,6 +57,11 @@ test('buildLobbyRows sorts players by kills descending, flags Most Wanted rivals
   assert.ok(footer.includes('SPRINT PB 54.3s'));
   assert.ok(footer.includes('JUMP 39m'));
   assert.ok(footer.includes('TRAP 214 KM/H'));
+  const imperial = { ...self, bestSpeedKmh: 214, bestJumpMetres: 39, speedUnit: 'mph' } as const;
+  assert.ok(formatLobbyFooter(imperial).includes('TRAP 133 MPH'));
+  assert.ok(formatLobbyFooter(imperial).includes('JUMP 39m'));
+  assert.equal(buildLobbyRecords(imperial).find((tile) => tile.label === 'SPEED TRAP')?.value, '133 MPH');
+  assert.equal(buildLobbyRecords({ ...imperial, bestSpeedKmh: 0 }).find((tile) => tile.label === 'SPEED TRAP')?.value, '--');
   assert.ok(footer.includes('DZ 4,320'));
   assert.ok(footer.includes('MEDALS 6/12 (3G 2S 1B)'));
 

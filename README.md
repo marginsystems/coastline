@@ -39,6 +39,8 @@ Press `O` or click the minimap to open the Malibu map. Pick a destination from t
 
 ### Driving (Rainline)
 
+Choose **Settings → Display → Speed units** to switch between km/h and mph. Your choice applies to the speedometer, speed traps, driving challenges and lobby records. Distances stay in metres.
+
 | Key | Action |
 | --- | --- |
 | `W A S D` / Arrows | Throttle, Brake, Steer |
