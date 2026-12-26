@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { roofDeckMaterial } from '../roof-deck.ts';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { deliveries, iceHardware } from './market-entrance.ts';
 import { cartonStock, fruitCrates, coolerDoors } from './market-stock.ts';
@@ -91,7 +92,13 @@ function shell(store: StoreLayout, glow: THREE.MeshStandardMaterial, room: Retur
     ...store.fixtures.filter((fixture) => fixture.kind === 'wall').map((fixture) => fixtureSpan(fixture)),
     [door - p.halfWidth, door + p.halfWidth, h - t, p.height, maxZ - 1.2, maxZ + 0.1],
   ], stucco, 'Saltgrass walls');
-  const roof = spanMesh([[minX, maxX, h - 0.2, h + 0.05, minZ, maxZ]], standard(L.roof, 0.85), 'Saltgrass roof');
+  const decking = roofDeckMaterial();
+  decking.color.setHex(L.roof);
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(), decking);
+  roof.name = 'Saltgrass roof';
+  roof.position.set((minX + maxX) / 2, h - 0.075, (minZ + maxZ) / 2);
+  roof.scale.set(maxX - minX, 0.25, maxZ - minZ);
+  roof.castShadow = roof.receiveShadow = true;
   const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(maxX - minX - 2 * S.wall, maxZ - minZ - 2 * S.wall), room.paint(L.ceiling, L.ceilingFinish));
   ceiling.rotation.x = Math.PI / 2;
   ceiling.position.set((minX + maxX) / 2, h - 0.21, (minZ + maxZ) / 2);

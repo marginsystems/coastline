@@ -1,3 +1,4 @@
+import { WALL_WETNESS } from './wall-wetness.ts';
 import * as THREE from 'three';
 import { surfaceMaps } from '../surfaces.ts';
 
@@ -73,12 +74,6 @@ const SPLASH = {
   edgeMax: 1.22,
   tint: [0.64, 0.60, 0.54],
 } as const;
-
-const WALL_WETNESS: THREE.IUniform<number> = { value: 0 };
-
-export function setTownMasonryWetness(amount: number): void {
-  WALL_WETNESS.value = Math.max(0, Math.min(1, amount));
-}
 
 export function townMasonry(tileMetres: number = CLADDING.tileMetres, finish: 'facade' | 'stucco' | 'brick' | 'cast' = 'facade'): THREE.MeshStandardMaterial {
   const relief = CLADDING.normalScale[finish];

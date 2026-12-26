@@ -14,7 +14,7 @@ import {
 import { createRainStreaks } from '../fx/rain-streaks.ts';
 import { parseSettings, SETTINGS_STORAGE_KEY, type GameSettings, type LightingMode, type WeatherMode } from '../hud/game-settings.ts';
 import { readStorage } from '../page.ts';
-import { setTownMasonryWetness } from '../world/open-world/town-masonry.ts';
+import { setTownMasonryWetness } from '../world/open-world/wall-wetness.ts';
 import { ROAD } from '../world/road-material.ts';
 import type { OpenWorldVenue } from '../world/open-world/venue.ts';
 import { setNeonBounceWetness } from './neon-bounce.ts';

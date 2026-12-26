@@ -18,6 +18,12 @@ export const ROOFLINE = {
   minPenthouseSpan: 14,
   hvac: [1, 4],
   hvacSize: [[1.6, 2.8], [0.9, 1.5], [1.3, 2.2]],
+  areaPerFitting: 170,
+  mostFittings: 22,
+  fittingMix: [0.42, 0.64, 0.84],
+  duct: { long: [5, 13], wide: 0.55, tall: 0.42, lift: 0.5, box: 1.15 },
+  hatch: { size: [1.5, 0.42, 2.4], tint: 0xa9b4b8 },
+  pipe: { size: 0.16, tall: [0.5, 1.3], gap: 0.7, count: 3 },
   bulkheadShare: 0.55,
   bulkhead: [2.8, 2.9, 3.3],
   tankShare: 0.3,
@@ -183,5 +189,35 @@ export function roofline(random: Random, block: RooflineBlock): Piece[] {
       put('metal', s.u, s.v, height + tall * ROOFLINE.mastArmHeight, ROOFLINE.mastArmSize, ROOFLINE.darkTint);
     }
   }
+  const fittings = Math.min(ROOFLINE.mostFittings, Math.floor(Math.max(0, floor.along) * Math.max(0, floor.deep) / ROOFLINE.areaPerFitting));
+  for (let i = 0; i < fittings; i++) fitRoof(random, spot, put, height);
   return parts;
+}
+
+type Spot = (sizeU: number, sizeV: number) => { u: number; v: number } | null;
+type Put = (kind: Piece['kind'], u: number, v: number, y: number, size: Piece['size'], partTint: number) => void;
+
+function fitRoof(random: Random, spot: Spot, put: Put, height: number): void {
+  const { fittingMix: [unit, duct, hatch], duct: run, hatch: light, pipe } = ROOFLINE, pick = random();
+  if (pick < unit) {
+    const [lu, lh, ld] = ROOFLINE.hvacSize.map(([low, high]) => between(random, low, high)) as [number, number, number], s = spot(lu, ld);
+    if (!s) return;
+    put('metal', s.u, s.v, height + lh / 2, [lu, lh, ld], ROOFLINE.unitTint);
+    put('metal', s.u, s.v, height + lh + ROOFLINE.hvacLidLift, [lu * ROOFLINE.hvacLidScale, ROOFLINE.hvacLidHeight, ld * ROOFLINE.hvacLidScale], ROOFLINE.darkTint);
+  } else if (pick < duct) {
+    const long = between(random, ...run.long), across = random() < 0.5, reach = long + run.box, s = spot(across ? reach : run.box, across ? run.box : reach);
+    if (!s) return;
+    put('metal', s.u, s.v, height + run.lift, across ? [long, run.tall, run.wide] : [run.wide, run.tall, long], ROOFLINE.unitTint);
+    for (const end of [-0.5, 0.5]) put('metal', s.u + (across ? end * long : 0), s.v + (across ? 0 : end * long), height + run.box / 2, [run.box, run.box, run.box], ROOFLINE.roofTint);
+  } else if (pick < hatch) {
+    const s = spot(light.size[0], light.size[2]);
+    if (s) put('metal', s.u, s.v, height + light.size[1] / 2, light.size, light.tint);
+  } else {
+    const s = spot(pipe.gap * pipe.count, pipe.gap);
+    if (!s) return;
+    for (let i = 0; i < pipe.count; i++) {
+      const tall = between(random, ...pipe.tall);
+      put('metal', s.u + (i - (pipe.count - 1) / 2) * pipe.gap, s.v, height + tall / 2, [pipe.size, tall, pipe.size], ROOFLINE.darkTint);
+    }
+  }
 }

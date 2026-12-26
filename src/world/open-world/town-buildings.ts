@@ -33,6 +33,7 @@ import { SHOPFRONT, planShopStreet, type ShopUnit } from '../../../sim/world/sho
 import { MASONRY_TILE, townMasonry } from './town-masonry.ts';
 import { facadeWearTexture, type FacadeWear } from './town-facade-wear.ts';
 import { roofline, type RooflineBlock } from './town-roofline.ts';
+import { roofDeckMaterial } from '../roof-deck.ts';
 import { pieceStanding, pieceWriter, coastalHomeByForm, coastalRoof, roofGeometry, type ArchitecturePart as Piece, type MaterialKey } from './town-architecture.ts';
 import { createVitrineGlassRegistry, hollowShellFor, pushHollowShell } from './town-commercial-shell.ts';
 import { buildWarehouseNames } from './warehouse-front.ts';
@@ -50,7 +51,7 @@ interface BuildingDetail {
   readonly near: readonly Piece[];
 }
 type Pieces = Record<MaterialKey, Piece[]>;
-const empty = (): Pieces => ({ relief: [], condenser: [], garden: [], wall: [], timber: [], stucco: [], brick: [], sign: [], metal: [], glass: [], lit: [], roof: [], 'hip-roof': [], 'shed-roof': [], window: [], interior: [], paving: [], crack: [], mark: [], mural: [] });
+const empty = (): Pieces => ({ relief: [], condenser: [], garden: [], wall: [], timber: [], stucco: [], brick: [], sign: [], metal: [], deck: [], glass: [], lit: [], roof: [], 'hip-roof': [], 'shed-roof': [], window: [], interior: [], paving: [], crack: [], mark: [], mural: [] });
 const palette = (kind: Exclude<BlockKind, 'roadside'>, tone: number): number => {
   const colours = BUILDINGS.walls[kind];
   return colours[Math.min(colours.length - 1, Math.floor(tone * colours.length))] ?? colours[0];
@@ -130,7 +131,7 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
       shell[style].push({ kind: style, x, z, y: height, yaw: 0, size: [w + margin, style === 'roof' ? rise : shedRise, d + margin], tint: BUILDINGS.cafeRoofTints[style === 'roof' ? 0 : 1] });
     } else if (kind === 'warehouse' && tone > 0.44) shell.roof.push({ kind: 'roof', x, y: height - 0.08, z, yaw: w > d ? Math.PI / 2 : 0, size: [Math.min(w, d) + 0.55, BUILDINGS.warehouseRoof, Math.max(w, d) + 0.55], tint: BUILDINGS.roof });
     else {
-      shell.metal.push({ kind: 'metal', x, y: height - 0.02, z, yaw: 0, size: [w + 0.34, 0.28, d + 0.34], tint: BUILDINGS.roof });
+      shell.deck.push({ kind: 'deck', x, y: height - 0.02, z, yaw: 0, size: [w + 0.34, 0.28, d + 0.34], tint: BUILDINGS.roof });
       const roofRandom = seededRandom(Math.round(x * 131 + z * 977) ^ Math.round(tone * 0x9e3779b1));
       if (!towerLayout.sites.has(block)) {
         for (const part of roofline(roofRandom, { kind, x, z, width: w, depth: d, height, face, tint, reserved })) shell[part.kind].push(part);
@@ -192,6 +193,7 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
     stucco: townMasonry(MASONRY_TILE.stucco, 'stucco'),
     brick: townMasonry(MASONRY_TILE.brick, 'brick'),
     metal: new THREE.MeshStandardMaterial({ roughness: 0.48, metalness: 0.42 }),
+    deck: roofDeckMaterial(),
     glass,
     lit,
     roof: roofing, 'hip-roof': roofing, 'shed-roof': roofing,
@@ -227,7 +229,7 @@ export function buildTownBuildings(world: World, exportBuildingSun = false) {
     mesh.name = `Town ${distant ? 'shell' : 'detail'} ${kind}`;
     mesh.frustumCulled = false;
     mesh.receiveShadow = true;
-    mesh.castShadow = !isDecal && distant && (kind === 'wall' || kind === 'timber' || kind === 'stucco' || kind === 'brick' || kind === 'metal' || shared !== box);
+    mesh.castShadow = !isDecal && distant && (kind === 'wall' || kind === 'timber' || kind === 'stucco' || kind === 'brick' || kind === 'metal' || kind === 'deck' || shared !== box);
     if (isDecal) {
       overlays.push(mesh);
       mesh.layers.set(UNREFLECTED_LAYER);

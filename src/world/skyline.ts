@@ -1,5 +1,7 @@
 import { RELIEF_UNIFORM } from '../render/relief.ts';
 import { PIXEL_STRIPE } from '../render/pixel-stripe.ts';
+import { ROOF_DECK, ROOF_DECK_GLSL } from './roof-deck.ts';
+import { WALL_WETNESS } from './open-world/wall-wetness.ts';
 import * as THREE from 'three';
 import { BUILDING_SUN_SHADER, buildingSunSource, buildingSunUniforms } from '../render/building-sun.ts';
 import { towerFacadeStyle, TOWER_FACADES } from '../../sim/world/building-facade.ts';
@@ -91,7 +93,7 @@ attribute float aSeed; attribute vec3 aCrown; attribute float aStreet; attribute
 varying vec2 vWindow; flat varying float vSeed; varying float vRoof; varying float vRise; varying float vBelowTop; varying float vAboveBase; varying vec3 vCrown;
 varying vec2 vCladding; varying float vStreet; varying float vFaceLight;
 varying vec4 vOpening; flat varying float vFacadeStyle;
-varying float vPunched; varying float vSide; varying vec3 vToCamera; varying vec3 vNormalWorld;
+varying float vPunched; varying float vSide; varying vec3 vToCamera; varying vec3 vNormalWorld; varying vec4 vDeck;
 #ifdef MALIBU_TOWERS
 attribute vec2 aBuilding;
 varying vec2 vTowerBake; flat varying vec2 vTowerCells; flat varying vec2 vBuilding; varying vec3 vTowerWorld; flat varying vec3 vTowerBalcony;
@@ -128,6 +130,7 @@ void main(){
   vToCamera = cameraPosition - (modelMatrix * instanceMatrix * vec4(position, 1.0)).xyz;
   vFaceLight = 0.76 + 0.24 * max(dot(faceNormal, vec3(-0.48, 0.79, 0.38)), 0.0);
   vRoof = abs(normal.y);
+  vDeck = vec4((position.xz + 0.5) * size.xz, size.xz);
   vRise = uv.y;
   vBelowTop = (1.0 - uv.y) * size.y;
   vAboveBase = (instanceMatrix * vec4(position, 1.0)).y;
@@ -230,11 +233,11 @@ const TOWER_FRAGMENT = `#include <common>
 #include <fog_pars_fragment>
 uniform vec3 uWall; uniform vec3 uGlass; uniform vec3 uStreetGlow; uniform float uStreetGlowMetres; uniform float uWallSpread;
 uniform float uLit; uniform float uOfficeBoost; uniform float uOfficeShare; uniform float uDarkFloors; uniform float uGain; uniform float uCrownGain; uniform float uCrownMetres;
-uniform sampler2D uCladding; uniform float uDaylight;
+uniform sampler2D uCladding; uniform float uDaylight; uniform float uWallWet;
 varying vec2 vWindow; flat varying float vSeed; varying float vRoof; varying float vRise; varying float vBelowTop; varying float vAboveBase; varying vec3 vCrown;
 varying vec2 vCladding; varying float vStreet; varying float vFaceLight;
 varying vec4 vOpening; flat varying float vFacadeStyle;
-varying float vPunched; varying float vSide; varying vec3 vToCamera; varying vec3 vNormalWorld;
+varying float vPunched; varying float vSide; varying vec3 vToCamera; varying vec3 vNormalWorld; varying vec4 vDeck;
 #ifdef MALIBU_TOWERS
 uniform sampler2D uTowerLight; uniform float uTowerLightReady; uniform float uTowerSeconds; uniform float uTowerClouds;
 varying vec2 vTowerBake; flat varying vec2 vTowerCells; flat varying vec2 vBuilding; varying vec3 vTowerWorld; flat varying vec3 vTowerBalcony;
@@ -242,6 +245,7 @@ ${BUILDING_SUN_SHADER}
 ${WINDOW_ACTIVITY_GLSL}
 #endif
 ${PIXEL_STRIPE}
+${ROOF_DECK_GLSL}
 float towerHash(vec2 p){ return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
 ${TOWER_ROOM_GLSL}
 ${TOWER_BAY_GLSL}
@@ -440,6 +444,8 @@ void main(){
     vec3 elevation = mix(formed, casing, cut * aperture);
     elevation = mix(elevation, mix(coolGlass, bronze * 0.55, ribs), faceGlass * aperture);
     vec3 dayFacade = mix(uniformWall, elevation, faceDetail);
+    vec2 deckPixel = fwidth(vDeck.xy);
+    if (vNormalWorld.y > 0.5) dayFacade = roofDeck(vDeck.xy, vDeck.zw, fract(vSeed), deckPixel) * mix(1.0, ${ROOF_DECK.wetShade}, uWallWet);
     #ifdef MALIBU_TOWERS
       float direct = max(dot(vNormalWorld, vec3(${TOWN_SUN.map((component) => component.toFixed(6)).join(', ')})), 0.0);
       float fallback = 0.23 + direct * 0.8;
@@ -540,7 +546,7 @@ export function buildSkyline(plan: SkylinePlan, bake?: TowerBake): THREE.Group {
       uGlass: { value: new THREE.Vector3(...SKYLINE.glass) }, uStreetGlow: { value: new THREE.Vector3(...SKYLINE.streetGlow) }, uStreetGlowMetres: { value: SKYLINE.streetGlowMetres },
       uWallSpread: { value: SKYLINE.wallSpread }, uOfficeBoost: { value: SKYLINE.officeFloorBoost }, uOfficeShare: { value: SKYLINE.officeShare },
       uCladding: { value: tiledTexture(surfaceUrl('facade', 'diff'), true, 1, 1) },
-      uDaylight: { value: bake ? 1 : 0 },
+      uDaylight: { value: bake ? 1 : 0 }, uWallWet: WALL_WETNESS,
       ...(bake ? {
         ...buildingSunUniforms,
         uTowerGrid: { value: new THREE.Vector4(bake.columns, bake.tile, bake.guard, bake.size) },

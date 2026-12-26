@@ -64,6 +64,13 @@ test('the packed Cycles atlas has a guarded tile for every tower face', () => {
   assert.ok(png.length <= 750000);
 });
 
+test('only finished setbacks count as roofs, not the floors of a building site', () => {
+  const roofs = layout.parts.filter((part) => part.roof), slab = TOWN_TOWERS.deck.thickness;
+  assert.equal(roofs.length, [...layout.sections.values()].reduce((sum, tiers) => sum + tiers.length, 0));
+  const floors = layout.parts.filter((part) => part.size[1] === slab && part.tint === TOWN_TOWERS.deck.colour);
+  assert.ok(floors.length > 0 && floors.every((part) => !part.roof));
+});
+
 test('lift and crane motion rests at each end and is continuous across the loop', () => {
   for (const { period, dwell } of [TOWN_TOWERS.lift, TOWN_TOWERS.crane]) {
     assert.equal(towerMotion(0, period, 0, dwell), 0);

@@ -43,6 +43,7 @@ export interface TowerPart {
   readonly tint: number;
   readonly axis?: Triplet;
   readonly panelRun?: number;
+  readonly roof?: true;
 }
 
 export interface TowerLift {
@@ -96,7 +97,7 @@ function frameSection(parts: TowerPart[], section: TownTowerSection, moduleHeigh
   const tint = frame.colours[facadeForm] ?? frame.colours[0];
   const rail = frame.rail[facadeForm] ?? frame.rail[0];
   const residential = facadeForm === 0 || facadeForm === 2;
-  box(parts, [x, base + height + frame.rim / 2 - frame.rimSeat, z], [width + frame.rim, frame.rim, depth + frame.rim], tint);
+  parts.push({ at: [x, base + height + frame.rim / 2 - frame.rimSeat, z], size: [width + frame.rim, frame.rim, depth + frame.rim], tint, roof: true });
   if (facadeForm === 3) {
     box(parts, [x + width / 2, base + height / 2 + frame.roof / 2, z], [frame.fins.reach, height + frame.roof, depth * frame.edge], tint);
   }

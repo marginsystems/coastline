@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import type { FacadeWear } from './town-facade-wear.ts';
 
 export type Roof = 'roof' | 'hip-roof' | 'shed-roof';
-export type MaterialKey = 'relief' | 'condenser' | 'garden' | 'wall' | 'timber' | 'stucco' | 'brick' | 'sign' | 'metal' | 'glass' | 'lit' | 'paving' | 'window' | 'interior' | FacadeWear | Roof;
+export type MaterialKey = 'relief' | 'condenser' | 'garden' | 'wall' | 'timber' | 'stucco' | 'brick' | 'sign' | 'metal' | 'deck' | 'glass' | 'lit' | 'paving' | 'window' | 'interior' | FacadeWear | Roof;
 export interface ArchitecturePart {
   readonly kind: MaterialKey;
   readonly planted?: boolean;
