@@ -26,12 +26,16 @@ export const HILL_BRUSH = {
   radius: [0.9, 3.1], backdropRadius: [2.2, 4.8], small: 1.3,
   tall: [0.5, 0.82], sink: 0.16, lean: 0.55,
   roadMargin: 4, blockMargin: 5, step: 0.8,
-  core: { sides: 6, rings: [[0.66, -0.12], [0.62, 0.56]], top: 0.9, bulge: 0.16, shade: [0.26, 0.72, 1.12] },
-  sheets: 6,
-  sheet: { foot: 0.16, rim: [0.62, 0.86], width: 0.86, head: [0.86, 1.18], skew: 0.24, normalLift: 0.45, inset: 0.06, atlas: [0.25, 0.5], shade: [0.42, 1.1] },
+  core: { sides: 6, rings: [[0.6, -0.12], [0.5, 0.34]], top: 0.56, bulge: 0.16, shade: [0.24, 0.4, 0.5] },
+  sheets: [
+    { count: 6, foot: [0.74, -0.14], head: [0.5, 0.7], width: 0.62, shade: [0.6, 0.94] },
+    { count: 5, foot: [0.2, 0.06], head: [0.56, 0.9], width: 0.56, shade: [0.7, 1.02] },
+    { count: 3, foot: [0.42, 0.34], head: [-0.24, 0.98], width: 0.54, shade: [0.76, 1.08] },
+  ],
+  sheet: { across: 1.1, tall: 0.84, lean: 0.27, aspect: 0.83, vary: 0.22, skew: 0.24, roll: 0.13, taper: 0.8, edgeOn: [0.12, 0.42], normalLift: 0.45, inset: 0.06, atlas: [0.25, 0.5] },
   sector: 130,
   thin: { near: 220, far: 900, keep: 0.42 },
-  leafMetres: 0.9, coreGap: 0.45, sprayPerMetre: 1.25, lens: [0.9, 3],
+  leafMetres: 0.9, coreGap: 0.45, sprayPerMetre: 1.15, lens: [0.9, 3],
   leafShade: [0.3, 1.5], leafMean: [0.105, 0.15, 0.034],
   bump: 0.75, upright: 0.35, roughness: 0.95, threshold: 0.29,
   tints: [[0.62, 0.62, 0.6], [0.8, 0.8, 0.72], [0.8, 0.78, 1.0], [0.98, 0.74, 0.8]],
@@ -127,13 +131,12 @@ export function shrubShape(): THREE.BufferGeometry {
     const next = (s + 1) % core.sides, above = s + core.sides, aboveNext = next + core.sides;
     faces.push(s, above, next, next, above, aboveNext, above, cap, aboveNext);
   }
-  for (let i = 0; i < sheets; i++) {
-    const angle = (i + random() * 0.5) / sheets * Math.PI * 2, c = Math.cos(angle), s = Math.sin(angle), rim = between(random, ...sheet.rim), head = between(random, ...sheet.head), skew = (random() - 0.5) * sheet.skew;
-    const first = points.length / 3, flip = i % 2 ? 1 : -1;
-    for (const v of [0, 1]) for (const side of [-1, 1]) {
-      const reach = v ? rim : sheet.foot, across = side * sheet.width + skew * v, at = new THREE.Vector3(c * reach - s * across, v ? head : HILL_BRUSH.core.rings[0][1], s * reach + c * across);
-      const out = new THREE.Vector3(at.x, sheet.normalLift + Math.max(0, at.y), at.z);
-      place(at, out, 0.5 + side * flip * 0.5, v, 1, sheet.shade[v ? 1 : 0]);
+  for (const { count, foot, head, width, shade } of sheets) for (let i = 0; i < count; i++) {
+    const angle = (i + random() * 0.5) / count * Math.PI * 2, c = Math.cos(angle), s = Math.sin(angle), skew = (random() - 0.5) * sheet.skew, roll = (random() - 0.5) * 2 * sheet.roll;
+    const first = points.length / 3, flip = i % 2 ? 1 : -1, grown = 1 + (random() - 0.5) * 2 * sheet.vary;
+    for (const [v, [reach, high]] of [foot, head].entries()) for (const side of [-1, 1]) {
+      const out = v ? reach * grown : reach, across = side * width * (v ? sheet.taper : 1) + skew * v, at = new THREE.Vector3(c * out - s * across, (v ? high * grown : high) + across * roll, s * out + c * across);
+      place(at, new THREE.Vector3(at.x, sheet.normalLift + Math.max(0, at.y), at.z), 0.5 + side * flip * 0.5, v, 1, shade[v] ?? 1);
     }
     faces.push(first, first + 2, first + 1, first + 1, first + 2, first + 3);
   }
@@ -166,8 +169,10 @@ varying vec2 vBrushLook;
 flat varying float vBrushKind;`)
       .replace('#include <uv_vertex>', `#include <uv_vertex>
 #ifdef USE_MAP
-vec2 brushMetres = vec2(length(instanceMatrix[0].xyz) * 2.0, length(instanceMatrix[1].xyz));
-vMapUv *= max(vec2(1.0), floor(brushMetres * ${glsl(look.sprayPerMetre)} * vec2(1.0, 0.83) + 0.5)) * vec2(${pair(look.sheet.atlas)});
+vec2 brushMetres = vec2(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz));
+float brushLong = length(brushMetres * vec2(${pair([look.sheet.lean, look.sheet.tall])}));
+float brushSprays = max(1.0, floor(brushMetres.x * ${glsl(look.sheet.across)} / (brushLong * ${glsl(look.sheet.aspect)}) + 0.5));
+vMapUv *= vec2(brushSprays, 1.0) * vec2(${pair(look.sheet.atlas)});
 vBrushKind = mod(float(gl_InstanceID), 2.0);
 #endif`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -189,6 +194,8 @@ vec2 brushSpot = vec2(vBrushKind, mod(floor(brushTile.x) + floor(brushTile.y), 2
 vec2 brushDx = vBrushLook.x > 0.5 ? dFdx(vMapUv) : dFdx(brushFlat) * brushCells;
 vec2 brushDy = vBrushLook.x > 0.5 ? dFdy(vMapUv) : dFdy(brushFlat) * brushCells;
 vec4 brushTwig = textureGrad(map, brushSpot * brushCells, brushDx, brushDy);
+vec3 brushFace = normalize(cross(dFdx(vBrush), dFdy(vBrush)));
+brushTwig.a *= vBrushLook.x > 0.5 ? smoothstep(${pair(look.sheet.edgeOn)}, abs(dot(brushFace, normalize(cameraPosition - vBrush)))) : 1.0;
 brushSpray = vBrushLook.x > 0.5 ? brushTwig : vec4(mix(brushSpray.rgb * ${glsl(look.coreGap)}, brushTwig.rgb, brushTwig.a), 1.0);
 float brushLens = smoothstep(${pair(look.lens)}, distance(cameraPosition, vBrush));
 if (brushLens < fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715))))) discard;
