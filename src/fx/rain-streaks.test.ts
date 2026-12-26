@@ -1,0 +1,127 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import * as THREE from 'three';
+import { neonBounceUniforms } from '../render/neon-bounce.ts';
+import { UNREFLECTED_LAYER } from '../render/reflection.ts';
+import { RELIEF_UNIFORM } from '../render/relief.ts';
+import { createRainStreaks, type RainStreaks } from './rain-streaks.ts';
+
+function uniform(fx: RainStreaks, key: string): unknown {
+  assert.ok(fx.mesh.material instanceof THREE.ShaderMaterial);
+  const slot = fx.mesh.material.uniforms[key];
+  assert.ok(slot);
+  return slot.value;
+}
+
+test('rain and road impacts share one depth-tested translucent draw and follow scene lighting', () => {
+  const fx = createRainStreaks();
+  const { geometry, material, layers } = fx.mesh;
+  assert.ok(geometry instanceof THREE.InstancedBufferGeometry);
+  assert.equal(geometry.getAttribute('aDropSeed').count, geometry.instanceCount);
+  assert.ok(material instanceof THREE.ShaderMaterial);
+  assert.equal(material.forceSinglePass, true);
+  assert.equal(material.transparent, true);
+  assert.equal(material.depthWrite, false);
+  assert.equal(material.depthTest, true);
+  assert.equal(material.blending, THREE.NormalBlending);
+  assert.equal(material.uniforms['uNeonBounce'], neonBounceUniforms.uNeonBounce);
+  assert.equal(material.uniforms['uRelief'], RELIEF_UNIFORM);
+  assert.equal(layers.mask, 1 << UNREFLECTED_LAYER);
+  assert.equal(fx.mesh.visible, false);
+  const eye = new THREE.Vector3(2, 3, 4);
+  const hero = new THREE.Group();
+  hero.position.set(1, 0, 4);
+  hero.rotation.y = Math.PI / 2;
+  hero.updateMatrixWorld();
+  fx.update(eye, 0, 1.25, 0, -1, 0, hero);
+  assert.equal(fx.mesh.visible, true);
+  assert.equal(uniform(fx, 'uRainIntensity'), 1);
+  assert.equal(uniform(fx, 'uRainShelter'), 0);
+  assert.deepEqual(uniform(fx, 'uCarOrigin'), new THREE.Vector3(1, 0, 4));
+  const heading = uniform(fx, 'uCarForward');
+  assert.ok(heading instanceof THREE.Vector2 && heading.distanceTo(new THREE.Vector2(1, 0)) < 1e-6);
+  const tint = uniform(fx, 'uRainTint');
+  assert.ok(tint instanceof THREE.Color);
+  const day = tint.clone();
+  fx.update(eye, 0.1, 1, 1, 2);
+  assert.ok(tint.r > day.r && tint.b < day.b);
+  assert.equal(uniform(fx, 'uRainShelter'), 1);
+  assert.equal(heading.length(), 0);
+  fx.update(eye, 0.2, 1, 0, 0, 1);
+  assert.ok(tint.r < day.r && tint.g < day.g && tint.b < day.b);
+  fx.dispose();
+});
+
+test('rain uses elapsed time for camera speed and clears stale motion on cuts, pauses and dry frames', () => {
+  const fx = createRainStreaks();
+  const eye = new THREE.Vector3();
+  const velocity = uniform(fx, 'uRainVelocity');
+  assert.ok(velocity instanceof THREE.Vector3);
+  fx.update(eye, 0, 1, 0);
+  fx.update(eye.setX(1), 0.05, 1, 0);
+  fx.update(eye.setX(2), 0.1, 1, 0);
+  const speed = velocity.x;
+  assert.ok(speed > 15 && speed < 20);
+  fx.update(eye.setX(102), 0.11, 1, 0);
+  assert.equal(velocity.length(), 0);
+  fx.update(eye.setX(104), 0.21, 1, 0);
+  assert.ok(Math.abs(velocity.x - speed) < 1e-6);
+  fx.update(eye.setX(105), 1, 1, 0);
+  assert.equal(velocity.length(), 0);
+  fx.update(eye.setX(106), 1.05, 1, 0);
+  fx.update(eye.setX(107), 1.1, 0, 0);
+  assert.equal(fx.mesh.visible, false);
+  fx.update(eye.setX(108), 1.15, 1, 0);
+  assert.equal(velocity.length(), 0);
+  fx.dispose();
+});
+
+test('replacing and clearing rain cover releases the previous texture and restores the empty fallback', () => {
+  const fx = createRainStreaks();
+  const fallback = uniform(fx, 'uRoofMap');
+  const grid = { minX: 0, minZ: 0, spanX: 8, spanZ: 6, size: 2, maxHeight: 160, data: new Uint8Array(16) };
+  fx.setRoofGrid(grid);
+  const map = uniform(fx, 'uRoofMap');
+  assert.ok(map instanceof THREE.DataTexture);
+  assert.equal(map.image.data, grid.data);
+  assert.equal(map.minFilter, THREE.NearestFilter);
+  assert.equal(map.magFilter, THREE.NearestFilter);
+  let disposals = 0;
+  map.addEventListener('dispose', () => disposals++);
+  fx.setRoofGrid(null);
+  assert.equal(disposals, 1);
+  assert.equal(uniform(fx, 'uRoofMap'), fallback);
+  assert.equal(uniform(fx, 'uRoofMaxY'), 0);
+  fx.dispose();
+});
+
+test('rain samples live headlight axes and energy and drops all light when the lamps disappear', () => {
+  const fx = createRainStreaks();
+  const car = new THREE.Group(), camera = new THREE.Vector3();
+  car.position.set(3, 0, 5);
+  car.rotation.y = Math.PI / 2;
+  const lamp = new THREE.SpotLight(0xff0000, 12, 60, 0.25, 0.6, 1);
+  lamp.position.set(0, 1, 2);
+  lamp.target.position.set(0, 1, 20);
+  car.add(lamp, lamp.target);
+  car.updateMatrixWorld(true);
+  fx.update(camera, 0, 1, 0, 0, 1, car);
+  const start = uniform(fx, 'uHeadlampStart') as THREE.Vector4[];
+  const axis = uniform(fx, 'uHeadlampAxis') as THREE.Vector4[];
+  const light = uniform(fx, 'uHeadlampRadiance') as THREE.Color[];
+  assert.equal(start[0]?.x, 5);
+  assert.equal(axis[0]?.x, 1);
+  assert.ok(start[0] && axis[0] && axis[0].w > start[0].w);
+  assert.equal(light[0]?.r, 12);
+  assert.ok(start[1] && axis[1] && axis[1].w > start[1].w);
+  assert.equal(light[1]?.r, 0);
+  lamp.intensity = 0;
+  fx.update(camera, 0.1, 1, 0, 0, 1, car);
+  assert.equal(light[0]?.r, 0);
+  lamp.intensity = 2;
+  fx.update(camera, 0.2, 1, 0, 0, 1, car);
+  assert.equal(light[0]?.r, 2);
+  fx.update(camera, 0.3, 1, 0, 0, 1);
+  assert.equal(light[0]?.r, 0);
+  fx.dispose();
+});

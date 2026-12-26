@@ -49,7 +49,7 @@ export interface AtmosphereController {
   readonly overlays: readonly THREE.Object3D[];
   setClockAnchor(anchor: WorldClockAnchor | null): void;
   stepWeather(openWorld: OpenWorldVenue, settings: GameSettings, elapsed: number, dt: number, nowMs?: number): AtmosphereStepResult;
-  updateVisuals(cameraPosition: THREE.Vector3, stage: Stage, elapsed: number, rain: number, shelter: number, sunset: number): number;
+  updateVisuals(cameraPosition: THREE.Vector3, stage: Stage, elapsed: number, rain: number, shelter: number, sunset: number, hero?: THREE.Group): number;
   dispose(): void;
 }
 
@@ -139,7 +139,7 @@ export function createAtmosphereController(stage: Stage, params: URLSearchParams
     stepWeather(openWorld, settings, elapsed, dt, nowMs) {
       if (!roofGridReady) {
         roofGridReady = true;
-        rainStreaks.setRoofGrid(bakeRoofHeightGrid(openWorld.world));
+        rainStreaks.setRoofGrid(bakeRoofHeightGrid(openWorld.world), openWorld.world.index);
       }
       const weatherMode = query.weather ?? settings.weather;
       const lightingMode = query.lighting ?? settings.lighting;
@@ -178,11 +178,11 @@ export function createAtmosphereController(stage: Stage, params: URLSearchParams
       setNeonBounceWetness(roadWetness);
       return { rain, wetness: roadWetness, sunset, night, worldTime };
     },
-    updateVisuals(cameraPosition, stageRef, elapsed, rain, shelter, sunset) {
+    updateVisuals(cameraPosition, stageRef, elapsed, rain, shelter, sunset, hero) {
       const clampedShelter = Math.max(0, Math.min(1, shelter));
       const exposedRain = rain * (1 - clampedShelter);
       stageRef.setLensDrops(exposedRain);
-      rainStreaks.update(cameraPosition, elapsed, roofGridReady ? rain : exposedRain, sunset, clampedShelter);
+      rainStreaks.update(cameraPosition, elapsed, roofGridReady ? rain : exposedRain, sunset, clampedShelter, nightBlend ?? 0, hero);
       return exposedRain;
     },
     dispose() {

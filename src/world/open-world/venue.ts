@@ -490,7 +490,7 @@ export function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWor
       latigo.update(view.x, view.z, detailReach);
       grocery.update(view.x, view.z, elapsed, lightingDay);
       coastLife.update(view.x, view.z, elapsed, view.treeDetailMetres, lightingDay, atmosphere.rain, view.viewportWidth, view.viewportHeight);
-      return streets.shelter(view.x, view.z);
+      return streets.shelter(view.x, view.y ?? 0, view.z);
     },
     dispose() {
       views.dispose(); neon.dispose(); disposeNeonBounce(); roads.resetRibbons(); gutters.dispose();
@@ -504,7 +504,7 @@ export function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWor
     refreshParkedCars: (x, z) => residences.refreshParkedCars(x, z),
     storefrontRainRoofs: storefronts.rainRoofs,
     storefrontShelter: storefronts.shelter,
-    shelter: (x, y, z) => Math.max(streets.shelter(x, z), storefronts.shelter(x, y, z), interiors.shelter(x, y, z)),
+    shelter: (x, y, z) => Math.max(streets.shelter(x, y, z), storefronts.shelter(x, y, z), interiors.shelter(x, y, z)),
     breakFacadeGlass: (shot) => buildings.breakFacadeGlass(shot, elapsed),
     shatterInteriorGlass: (x, y, z, yaw, width, height, nx, nz) => interiors.spawnGlassShatter(x, y, z, yaw, width, height, nx, nz),
     daylight: () => lightingDay,
@@ -559,7 +559,7 @@ export function buildOpenWorldVenue(info: VenueInfo, stage: Stage, initiallyActi
   const storefronts = buildStorefronts(world.storefronts);
   const ground = buildGround(world);
   const beachfront = buildBeachfront(world, ground.sandHeight);
-  const streets = buildTownStreets(world, crossings, townBridge(world));
+  const streets = buildTownStreets(world, crossings, townBridge(world), roads.road);
   const lamps = buildLamps(world);
   const hydrants = buildHydrants(world);
   const coastLife = buildCoastalLife(world, OPEN_WORLD_LOOK.seaLevel);

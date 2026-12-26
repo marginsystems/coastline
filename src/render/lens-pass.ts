@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { smoothstep } from '../../sim/math.ts';
+import { LENS_RAIN } from './lens-rain.ts';
 import { CameraShutter, SHUTTER } from './camera-shutter.ts';
 import { COAST_GRADE_GLSL } from './coast-grade.ts';
 import { COASTAL_AIR_FRAGMENT, CoastalAir } from './coastal-air.ts';
@@ -56,19 +57,10 @@ export const LENS_SATURATION = 'uSaturation';
 export const LENS_GRAIN = 'uGrain';
 export const LENS_TIME = 'uTime';
 export const LENS_DROPS = 'uDrops';
-export const LENS_DROP_SECONDS = 'uDropSeconds';
+export const LENS_WATER = 'uLensWater';
 export const LENS_ASPECT = 'uAspect';
 export const LENS_HEAT_COUNT = 'uHeatCount';
 export const LENS_HEAT_STRENGTH = 'uHeatStrength';
-export const LENS_DROPLETS = {
-  largeCells: 5,
-  smallCells: 11,
-  refraction: 0.021,
-  rimDarkening: 0.09,
-  highlight: 0.035,
-  centreShare: 0.08,
-  presentShare: 0.32,
-} as const;
 export const GRADE = {
   saturation: 0.94,
   grain: 0.005,
@@ -101,7 +93,7 @@ export function guardedHighPass(fragmentShader: string): string {
 
 export function createLensShader(heat = new ExhaustHeat(), depth: THREE.DepthTexture | null = null, near = 0.3, far = 1600, shutter = new CameraShutter(), air = new CoastalAir()): LensShader {
   return {
-    uniforms: { tDiffuse: { value: null }, [LENS_BLUR]: { value: 0 }, [LENS_SPEED_LINES]: { value: 0 }, [LENS_ABERRATION]: { value: 0 }, [LENS_VIGNETTE]: { value: 0.5 }, [LENS_SATURATION]: { value: GRADE.saturation }, [LENS_GRAIN]: { value: GRADE.grain }, [LENS_TIME]: { value: 0 }, [LENS_DROPS]: { value: 0 }, [LENS_DROP_SECONDS]: { value: 0 }, [LENS_ASPECT]: { value: 1 },
+    uniforms: { tDiffuse: { value: null }, [LENS_BLUR]: { value: 0 }, [LENS_SPEED_LINES]: { value: 0 }, [LENS_ABERRATION]: { value: 0 }, [LENS_VIGNETTE]: { value: 0.5 }, [LENS_SATURATION]: { value: GRADE.saturation }, [LENS_GRAIN]: { value: GRADE.grain }, [LENS_TIME]: { value: 0 }, [LENS_DROPS]: { value: 0 }, [LENS_WATER]: { value: null }, [LENS_ASPECT]: { value: 1 },
       [LENS_HEAT_COUNT]: { value: 0 }, [LENS_HEAT_STRENGTH]: { value: 0 },
       uBarrel: { value: 0 }, uShutter: { value: 0 }, uPreviousClip: { value: shutter.previousClipFromClip },
       uVehicleFromClip: { value: shutter.vehicleFromClip }, uScreenSize: { value: shutter.screenSize },
@@ -115,7 +107,7 @@ export function createLensShader(heat = new ExhaustHeat(), depth: THREE.DepthTex
     },
     vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: `#include <packing>
-uniform sampler2D tDiffuse; uniform float uSpeedLines; uniform float uBlur; uniform float uAberration; uniform float uVignette; uniform float uSaturation; uniform float uGrain; uniform float uTime; uniform float uDrops; uniform float uDropSeconds; uniform float uAspect; varying vec2 vUv;
+uniform sampler2D tDiffuse; uniform float uSpeedLines; uniform float uBlur; uniform float uAberration; uniform float uVignette; uniform float uSaturation; uniform float uGrain; uniform float uTime; uniform float uDrops; uniform sampler2D uLensWater; uniform float uAspect; varying vec2 vUv;
 uniform sampler2D uHeatDepth; uniform vec2 uHeatClip; uniform int uHeatCount; uniform float uHeatStrength;
 uniform vec4 uHeatBounds[${EXHAUST_HEAT.plumes}], uHeatSegments[${EXHAUST_HEAT.plumes}], uHeatShapes[${EXHAUST_HEAT.plumes}];
 uniform float uBarrel, uShutter, uFuseOutput, uCoastGrade, uBloomActive, uUseSceneTex, uAoIntensity;
@@ -180,19 +172,6 @@ float speedLine(vec2 uv){
   float pulse = smoothstep(0.1, 0.28, phase) * (1.0 - smoothstep(0.28, 0.58, phase));
   return smoothstep(${SPEED_LINES.sideStart}, ${SPEED_LINES.sideFull}, edge) * crossSection * min(1.0, width / footprint) * pulse * seed;
 }
-vec3 dropLayer(vec2 uv, float cells, float seed){
-  vec2 grid = vec2(uv.x * uAspect, uv.y) * cells;
-  vec2 cell = floor(grid);
-  float age = uDropSeconds * (0.04 + 0.07 * dropHash(cell + seed)) + dropHash(cell * 1.7 + seed);
-  float cycle = floor(age);
-  float life = fract(age);
-  float present = step(${(1 - LENS_DROPLETS.presentShare).toFixed(2)}, dropHash(cell * 3.3 + cycle + seed + 9.0));
-  vec2 centre = 0.28 + 0.44 * vec2(dropHash(cell + cycle * 7.3 + seed), dropHash(cell * 2.1 + cycle * 3.1 + seed + 5.0));
-  float radius = mix(0.05, 0.17, dropHash(cell + cycle + seed + 13.0));
-  vec2 offset = (fract(grid) - centre) * vec2(1.0, 0.85) / radius;
-  float fade = smoothstep(0.0, 0.06, life) * (1.0 - smoothstep(0.75, 1.0, life));
-  return vec3(offset, (1.0 - smoothstep(0.7, 1.0, length(offset))) * present * fade);
-}
 vec3 rawScene(vec2 uv){
   return uUseSceneTex > 0.5 ? texture2D(uSceneTex, uv).rgb : texture2D(tDiffuse, uv).rgb;
 }
@@ -208,6 +187,32 @@ vec3 lensTap(vec2 uv){
     tap += ${finiteRgb('bloomTap')};
   }
   return tap;
+}
+vec3 throughWater(vec3 scene, vec2 uv, float height) {
+  vec2 texel = 1.0 / vec2(textureSize(uLensWater, 0));
+  vec2 gradient = vec2(
+    texture2D(uLensWater, vUv + vec2(texel.x, 0.0)).r - texture2D(uLensWater, vUv - vec2(texel.x, 0.0)).r,
+    texture2D(uLensWater, vUv + vec2(0.0, texel.y)).r - texture2D(uLensWater, vUv - vec2(0.0, texel.y)).r
+  );
+  vec2 pixel = vec2(1.0 / max(uAspect, 0.01), 1.0);
+  gradient *= ${255 / (2 * LENS_RAIN.heightCodes)} * vec2(pixel.x * texel.y / texel.x, 1.0);
+  vec3 n = normalize(vec3(-gradient, 1.0));
+  vec3 ray = refract(vec3(0.0, 0.0, -1.0), n, 0.75);
+  float rise = smoothstep(0.0, 0.58, height);
+  float shift = mix(${LENS_RAIN.minShift}, ${LENS_RAIN.maxShift}, rise);
+  vec2 focus = uv + pixel * ray.xy * (2.1 * shift);
+  vec2 blur = pixel * ${LENS_RAIN.softFocus} * (0.62 + 0.38 * rise);
+  vec3 behind = (lensTap(focus + blur * vec2(0.0, 1.0))
+    + lensTap(focus + blur * vec2(0.866, -0.5))
+    + lensTap(focus + blur * vec2(-0.866, -0.5))) / 3.0;
+  float rim = smoothstep(0.075, 0.53, 1.0 - n.z);
+  vec2 catchlight = uv + pixel * vec2(n.x * 0.047, ${LENS_RAIN.skyReach} + n.y * 0.075);
+  vec3 sheen = (lensTap(catchlight - blur) + lensTap(catchlight + blur)) * 0.5;
+  float glint = smoothstep(0.49, 0.86, dot(n.xy, vec2(-0.42, 0.91)));
+  float caustic = smoothstep(0.36, 0.82, -n.y) * rise;
+  vec3 water = behind * (1.0 - rim * ${LENS_RAIN.rimShade} + caustic * ${LENS_RAIN.caustic})
+    + sheen * (glint * ${LENS_RAIN.glint} + rim * 0.09);
+  return mix(scene, water, ${LENS_RAIN.transmission});
 }
 vec3 resolveDetail(vec2 uv, vec3 centre) {
   vec2 pixel = 1.0 / max(uScreenSize, vec2(1.0));
@@ -234,18 +239,15 @@ vec3 resolveDetail(vec2 uv, vec3 centre) {
 }
 void main(){
   float reach = length(vUv - 0.5);
-  vec3 drop = vec3(0.0);
-  if(uDrops > 0.0){
-    vec3 largeDrop = dropLayer(vUv, ${LENS_DROPLETS.largeCells.toFixed(1)}, 0.0);
-    vec3 smallDrop = dropLayer(vUv, ${LENS_DROPLETS.smallCells.toFixed(1)}, 31.0);
-    drop = largeDrop.z > smallDrop.z ? largeDrop : smallDrop;
-  }
-  float wet = drop.z * uDrops * mix(${LENS_DROPLETS.centreShare.toFixed(2)}, 1.0, smoothstep(0.12, 0.6, reach));
+  float height = uDrops > 0.0 ? texture2D(uLensWater, vUv).r : 0.0;
+  vec2 zone = (vUv - 0.5) * vec2(uAspect, 1.0);
+  zone.y = max(0.0, abs(zone.y + ${LENS_RAIN.lowerClearance}) - ${LENS_RAIN.lowerClearance});
+  float wet = smoothstep(0.0, 0.145, height) * smoothstep(${LENS_RAIN.clearRadius.join(', ')}, length(zone));
   vec2 centre = vUv - 0.5;
   vec2 sensor = 2.0 * centre * vec2(uAspect, 1.0);
   float radius2 = dot(sensor, sensor) / (uAspect * uAspect + 1.0);
   vec2 sceneUv = 0.5 + centre * ((1.0 + uBarrel * radius2) / (1.0 + uBarrel));
-  vec2 fromCentre = sceneUv - drop.xy * wet * ${LENS_DROPLETS.refraction.toFixed(3)} - 0.5;
+  vec2 fromCentre = sceneUv - 0.5;
   if(uHeatCount > 0) fromCentre += heatDisplacement(sceneUv);
   vec2 source = 0.5 + fromCentre;
   vec2 sideVec = (source - vec2(0.5, ${EDGE_BLUR.focusY})) * vec2(${EDGE_BLUR.horizWeight}, ${EDGE_BLUR.vertWeight});
@@ -291,10 +293,7 @@ void main(){
     colour.b = mix(colour.b, lensTap(source - shift).b, 0.5);
   }
   if(uAirSteps > 0) colour = coastalScatter(source, colour, sourceDepth);
-  if(wet > 0.0){
-    colour *= 1.0 - ${LENS_DROPLETS.rimDarkening.toFixed(2)} * wet * smoothstep(0.45, 1.0, length(drop.xy));
-    colour += ${LENS_DROPLETS.highlight.toFixed(2)} * wet * (1.0 - smoothstep(0.0, 0.35, length(drop.xy - vec2(-0.3, 0.35))));
-  }
+  if(wet > 0.0) colour = mix(colour, throughWater(colour, source, height), wet);
   colour *= mix(1.0, 1.0 - smoothstep(0.3, 0.95, reach), uVignette);
   if(uSpeedLines > 0.0) colour += vec3(uSpeedLines * speedLine(vUv));
   float luma = dot(colour, vec3(0.2126, 0.7152, 0.0722));

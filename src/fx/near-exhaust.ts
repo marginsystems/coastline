@@ -28,6 +28,7 @@ export interface ExhaustPose {
   readonly yaw: number;
   readonly speed: number;
   readonly pitch?: number;
+  readonly axle?: { readonly halfTrack: number; readonly rear: number; readonly front: number };
 }
 
 export type ExhaustKey = object | string;
@@ -46,6 +47,7 @@ export function createNearExhaust(spawn: (puff: ParticleSpawn) => void, random: 
   let viewX = 0, viewZ = 0, reach = 0;
 
   return {
+    get nearby(): readonly Candidate[] { return candidates; },
     begin(x: number, z: number, metres: number) {
       viewX = x;
       viewZ = z;

@@ -2,6 +2,21 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { computeCarSurfaceFx, computeHoodDamageFx } from './rainline-car-fx.ts';
 
+test('road spray ramps up at city speed, follows local water exposure and stops off road', () => {
+  const sample = (speed: number, rain: number, onRoad = true) => computeCarSurfaceFx(
+    { speed, drifting: false, slip: 0, wheelSpin: 0, onRoad }, false, 1, rain, true, false,
+  );
+  assert.equal(sample(2, 1).sprayRate, 0);
+  assert.equal(sample(28, 0).sprayRate, 0);
+  assert.equal(sample(28, 1, false).sprayRate, 0);
+  const city = sample(10, 1);
+  const highway = sample(32, 1);
+  assert.ok(city.sprayRate > 0 && city.sprayRate < highway.sprayRate);
+  assert.equal(sample(32, 0.5).sprayRate, highway.sprayRate * 0.5);
+  assert.equal(sample(32, 2).sprayRate, highway.sprayRate);
+  assert.equal(city.smokeRate, 0);
+});
+
 test('computeCarSurfaceFx suppresses wheel smoke, dust, spray, and skid marks while airborne', () => {
   const driftRoad = computeCarSurfaceFx(
     { drifting: true, slip: 0.65, speed: 32, wheelSpin: 0.8, onRoad: true },

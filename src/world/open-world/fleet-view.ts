@@ -15,6 +15,7 @@ import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { reflectStreet } from '../../render/traffic-reflections.ts';
 import { contactShadowTexture, radialGlowTexture } from '../textures.ts';
 import { buildWheelRigFromPieces } from './fleet-wheels.ts';
+import { measureTrafficAxle } from './traffic-axle.ts';
 
 export const FLEET_LOOK = {
   environmentIntensity: 1.55,
@@ -196,6 +197,7 @@ export async function loadFleetView(url: string, capacity: number, options: Flee
   const motion = panelMotion();
   const panelTransform = doorTransform();
   const wheelRig = buildWheelRigFromPieces(wheelSources, capacity, group, seeThrough);
+  const axle = measureTrafficAxle(wheelRig.wheels);
   const glass: THREE.Object3D[] = [];
   const singleParts: Part[] = [];
   const intactParts: Part[] = [];
@@ -500,7 +502,7 @@ export async function loadFleetView(url: string, capacity: number, options: Flee
         if (detailed) wheelRig.updateCar(i, car.exhaust?.key ?? index, car.x, car.y, car.z, car.yaw, bodyPitch, car.dim ? 0 : (car.exhaust?.speed ?? 0), wheelDt, seconds, car.structure, bodyRoll, car.steer);
         if (exhaust && car.exhaust && !car.dim && !car.boosting) {
           const pipe = pipes[pipes.length > 1 ? Math.floor(seconds * FLEET_LOOK.pipePulseHz) % pipes.length : 0] ?? fallbackPipe;
-          exhaust(car.exhaust.key, { x: car.x, y: car.y, z: car.z, yaw: car.yaw, pitch: car.pitch, speed: car.exhaust.speed }, pipe);
+          exhaust(car.exhaust.key, { x: car.x, y: car.y, z: car.z, yaw: car.yaw, pitch: car.pitch, speed: car.exhaust.speed, axle }, pipe);
         }
         if (car.boosting && !car.dim) {
           for (const side of SIDES) {

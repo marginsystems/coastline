@@ -18,7 +18,8 @@ import { applyDynamicToTier, DYNAMIC_LEVELS, DynamicScaleGovernor, type DynamicL
 import { skipUnlitDirectLights } from './direct-lights.ts';
 import { skipEmptyDraws } from './empty-draws.ts';
 import { ExhaustHeat } from './exhaust-heat.ts';
-import { barrelStrength, createLensShader, GRADE, guardedHighPass, LENS_ABERRATION, LENS_ASPECT, LENS_BLUR, LENS_DROPS, LENS_DROP_SECONDS, LENS_HEAT_COUNT, LENS_HEAT_STRENGTH, LENS_SATURATION, LENS_TIME, LENS_VIGNETTE, LENS_SPEED_LINES, peripheralBlurStrength, speedLineStrength } from './lens-pass.ts';
+import { LensRain } from './lens-rain.ts';
+import { barrelStrength, createLensShader, GRADE, guardedHighPass, LENS_ABERRATION, LENS_ASPECT, LENS_BLUR, LENS_DROPS, LENS_WATER, LENS_HEAT_COUNT, LENS_HEAT_STRENGTH, LENS_SATURATION, LENS_TIME, LENS_VIGNETTE, LENS_SPEED_LINES, peripheralBlurStrength, speedLineStrength } from './lens-pass.ts';
 import { budgetedPixelRatio, FULL_QUALITY, type QualityTier } from './quality.ts';
 import { PlanarReflection, REFLECTED_LAYER, UNREFLECTED_LAYER } from './reflection.ts';
 import { stableShadowReceivers } from './stable-shadows.ts';
@@ -348,7 +349,11 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
   let viewWidth = 1;
   let viewHeight = 1;
   let gradeSeconds = 0;
-  let dropSeconds = 0;
+  const lensRain = new LensRain();
+  const water = lens.uniforms[LENS_WATER];
+  if (water) water.value = lensRain.texture;
+  let lensExposure = 0;
+  let airSpeed = 0;
   let motionEffects = true;
   let lightsStale = false;
   let compileChain: Promise<void> = Promise.resolve();
@@ -459,6 +464,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
     },
     setLens(rush, boosting, forwardSpeed, vehicle, seconds) {
       steadyView.vehicle = vehicle;
+      airSpeed = forwardSpeed;
       setLensUniform('uBarrel', barrelStrength(camera.fov));
       const shutterScale = shutter.update(camera, vehicle, seconds, forwardSpeed, tier.shutter && motionEffects);
       setLensUniform('uShutter', shutterScale * (boosting ? RENDER.nitroShutter : 1));
@@ -468,7 +474,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
       setLensUniform(LENS_ABERRATION, rush * RENDER.rushAberration + (boosting ? RENDER.nitroAberration : 0));
       setLensUniform(LENS_VIGNETTE, RENDER.vignetteBase + rush * RENDER.vignetteSpeedBoost + (boosting ? RENDER.nitroVignette : 0));
     },
-    setLensDrops(amount) { setLensUniform(LENS_DROPS, amount); },
+    setLensDrops(amount) { lensExposure = amount; },
     setMotionEffects(on) {
       motionEffects = on;
       if (!on) shutter.reset();
@@ -745,8 +751,8 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
       camera.updateMatrixWorld();
       gradeSeconds = (gradeSeconds + deltaSeconds) % GRADE.grainSeedWrapSeconds;
       setLensUniform(LENS_TIME, gradeSeconds);
-      dropSeconds += deltaSeconds;
-      setLensUniform(LENS_DROP_SECONDS, dropSeconds);
+      const wetLens = lensRain.update(deltaSeconds, camera.aspect, lensExposure, motionEffects ? airSpeed : 0);
+      setLensUniform(LENS_DROPS, wetLens ? 1 : 0);
       if (lightsStale) {
         lightsStale = false;
         renderer.compile(noLights, camera, scene);

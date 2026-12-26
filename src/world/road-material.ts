@@ -1,7 +1,9 @@
+import { TOWN, type Crossing } from '../../sim/world/town.ts';
 import { groundOffset } from './ground-layers.ts';
 import * as THREE from 'three';
 import { finiteRgb } from '../render/lens-pass.ts';
 import type { PlanarReflection } from '../render/reflection.ts';
+import { ROAD_WAVES, RoadWaves } from './road-waves.ts';
 import { standingWater } from './road-water.ts';
 import { surfaceMaps } from './surfaces.ts';
 
@@ -15,6 +17,10 @@ export const ROAD = {
   paintFootprint: [0.025, 0.14],
   paintSpecularIntensity: 0.28,
   rippleFootprint: [0.16, 0.85],
+  rippleTilt: 0.125, reflectionTravel: 0.32, maxRipple: 0.029,
+  filmScatter: 0.037, rainScatter: 0.0011, wetMirror: 0.43,
+  canopyFeather: 1.28, carriedFilm: 0.26,
+  wetPaintAlpha: 0.48, wetPaintColour: 0.63, wetPaintRoughness: 0.61,
   puddleMip: [0, 2.25],
   asphaltMip: 4.3,
   reflectionDistortion: [0.032, 0.00055],
@@ -106,7 +112,19 @@ float filteredRoadNoise(vec2 p, float footprint){
   return mix(0.5, roadNoise(p), detail);
 }`;
 
+const COVERAGE = `uniform vec4 uRoadCover;
+uniform float uCoverWidth;
+float rainExposure(vec2 world, float footprint) {
+  if (uCoverWidth <= 0.0) return 1.0;
+  vec2 d = world - uRoadCover.xy;
+  float across = abs(dot(d, vec2(-uRoadCover.w, uRoadCover.z))) - uCoverWidth;
+  float along = abs(dot(d, uRoadCover.zw)) - ${TOWN.bridge.halfLength};
+  float feather = ${ROAD.canopyFeather} + min(footprint, 1.0);
+  return smoothstep(-feather, feather, max(across, along));
+}`;
+
 const ROAD_PARS = `uniform sampler2D tReflection;
+uniform mat4 uReflectionMatrix;
 uniform float uWetness;
 uniform float uStandingWater;
 uniform float uRoadTime;
@@ -119,11 +137,14 @@ uniform float uRoadEdge;
 varying vec4 vReflectionCoord;
 varying vec3 vRoadWorld;
 ${ROAD_NOISE}
-vec3 sampleRoadReflection(vec2 uv, float surfaceMip) {
+${COVERAGE}
+vec3 sampleRoadReflection(vec2 uv, float surfaceMip, float scatter) {
   vec2 size = vec2(textureSize(tReflection, 0));
   vec2 dx = dFdx(uv) * size, dy = dFdy(uv) * size;
-  vec2 variance = dx * dx + dy * dy;
-  vec2 tilt = vec2(variance.x - variance.y, 2.0 * (dx.x * dx.y + dy.x * dy.y));
+  vec2 vertical = (uReflectionMatrix[1].xy - uv * uReflectionMatrix[1].w) * size;
+  vec2 streak = vertical * (scatter * size.y / max(1.0, length(vertical)));
+  vec2 variance = dx * dx + dy * dy + streak * streak;
+  vec2 tilt = vec2(variance.x - variance.y, 2.0 * (dx.x * dx.y + dy.x * dy.y + streak.x * streak.y));
   float spread = length(tilt);
   vec2 axis = vec2(1.0, 0.0);
   if (spread > 0.0001) {
@@ -133,6 +154,15 @@ vec3 sampleRoadReflection(vec2 uv, float surfaceMip) {
   vec2 principal = 0.5 * (variance.x + variance.y + vec2(spread, -spread));
   vec2 radii = sqrt(max(principal, vec2(exp2(2.0 * surfaceMip))));
   return textureGrad(tReflection, uv, axis * radii.x / size, vec2(-axis.y, axis.x) * radii.y / size).rgb;
+}
+vec2 waterProjection(vec3 viewDir, vec2 slope) {
+  if (all(equal(slope, vec2(0.0)))) return vec2(0.0);
+  vec3 flatRay = reflect(-viewDir, vec3(0.0, 1.0, 0.0));
+  vec3 waterRay = reflect(-viewDir, normalize(vec3(slope.x, 1.0, slope.y)));
+  vec4 a = uReflectionMatrix * vec4(flatRay, 0.0);
+  vec4 b = uReflectionMatrix * vec4(waterRay, 0.0);
+  vec2 offset = (b.xy / max(b.w, 0.05) - a.xy / max(a.w, 0.05)) * ${ROAD.reflectionTravel};
+  return offset * inversesqrt(1.0 + dot(offset, offset) / ${ROAD.maxRipple ** 2});
 }
 vec2 puddleRipples(vec2 pos, float time, float detail) {
   if (detail <= 0.01) return vec2(0.0);
@@ -144,8 +174,9 @@ vec2 puddleRipples(vec2 pos, float time, float detail) {
     vec2 f = fract(p);
     float h1 = roadHash(cell + fi * 31.0);
     float h2 = roadHash(cell * 1.7 + vec2(7.3, 19.1) + fi * 13.0);
-    float life = fract(time * mix(1.02, 1.37, h1) + h2);
-    vec2 center = vec2(0.24 + 0.52 * h1, 0.24 + 0.52 * h2);
+    float cycle = time * mix(1.02, 1.37, h1) + h2;
+    float life = fract(cycle);
+    vec2 center = 0.21 + 0.58 * fract(vec2(h1, h2) + floor(cycle) * vec2(0.61803, 0.41421));
     vec2 delta = f - center;
     float d = length(delta);
     float radius = life * 0.46;
@@ -165,12 +196,14 @@ float wheelPath = (1.0 - smoothstep(0.17, 0.59, abs(abs(lanePosition) - 0.81))) 
 float oilStrip = (1.0 - smoothstep(0.08, 0.44, abs(lanePosition))) * (1.0 - shoulder);
 vec2 drainCell = roadMetres * vec2(0.83, ${localLanes ? '0.24' : '0.11'});
 float roadFootprint = length(fwidth(vRoadWorld.xz));
+float exposed = rainExposure(vRoadWorld.xz, roadFootprint);
+float streetWetness = mix(${ROAD.dryWetness}, uWetness, mix(${ROAD.carriedFilm}, 1.0, exposed));
 float drainage = filteredRoadNoise(drainCell, length(fwidth(drainCell)));
 float aggregate = filteredRoadNoise(vRoadWorld.xz * 1.3 + 17.0, roadFootprint * 1.3);
 float resurfacing = filteredRoadNoise(vRoadWorld.xz * 0.09 + 41.0, roadFootprint * 0.09);
 float pooling = drainage * 0.74 + aggregate * 0.14 + resurfacing * 0.12 + shoulder * 0.07 - wheelPath * 0.14;
-float puddle = smoothstep(0.59, 0.87, pooling) * smoothstep(0.22, 0.94, uWetness);
-float damp = uWetness * mix(0.56, 1.0, drainage);
+float puddle = smoothstep(0.59, 0.87, pooling) * smoothstep(0.22, 0.94, streetWetness);
+float damp = streetWetness * mix(0.56, 1.0, drainage);
 float joinWidth = max(fwidth(acrossRoad), 0.035);
 float joinCoverage = 1.0 - smoothstep(0.03, 0.11 + joinWidth, abs(acrossRoad - roadEdge + 0.34));
 float pavingJoin = joinCoverage * (1.0 - smoothstep(0.12, 0.42, joinWidth)) * smoothstep(0.24, 0.62, drainage);
@@ -199,6 +232,21 @@ float newBinder = mix(${REPAIR.shade.join(', ')}, aggregate);
 diffuseColor.rgb *= mix(vec3(1.0), vec3(0.94, 0.98, 1.03) * newBinder, newMat);
 diffuseColor.rgb *= 1.0 - ${REPAIR.seal} * sealBand - ${REPAIR.marks} * wheelPath * rubber;`;
 
+const WAVE_FIELD = `uniform sampler2D tRoadWaves;
+uniform vec3 uWaveRegion;
+vec3 contactWater(vec2 world, float footprint) {
+  if (uWaveRegion.z <= 0.0) return vec3(0.0);
+  vec2 uv = (world - uWaveRegion.xy) * uWaveRegion.z;
+  vec2 edge = min(uv, 1.0 - uv);
+  float fade = smoothstep(0.0, ${ROAD_WAVES.margin} * uWaveRegion.z, min(edge.x, edge.y))
+    * (1.0 - smoothstep(${ROAD_WAVES.slopeFade.join(', ')}, footprint));
+  if (fade <= 0.0) return vec3(0.0);
+  vec2 cell = vec2(${ROAD_WAVES.pitch} * uWaveRegion.z, 0.0);
+  float x = textureLod(tRoadWaves, uv - cell.xy, 0.0).r - textureLod(tRoadWaves, uv + cell.xy, 0.0).r;
+  float z = textureLod(tRoadWaves, uv - cell.yx, 0.0).r - textureLod(tRoadWaves, uv + cell.yx, 0.0).r;
+  return vec3(x, z, textureLod(tRoadWaves, uv, 0.0).g) * fade;
+}`;
+
 const MALIBU_ASPHALT = `
 vec3 pavingMean = textureLod(map, vMapUv, ${ROAD.asphaltMipBias.toFixed(1)}).rgb;
 vec3 mineral = texture2D(map, (mat2(0.8, -0.6, 0.6, 0.8) * vRoadWorld.xz) * ${ROAD.aggregateRepeats} / ${ROAD.scannedTileMetres.toFixed(1)}).rgb;
@@ -216,11 +264,15 @@ vec4 scan = texture2D(roughnessMap, vRoughnessMapUv);
 float gutter = 1.0 - smoothstep(0.2, 2.05, abs(roadEdge - acrossRoad));
 float basin = 0.56 * drainage + 0.24 * resurfacing + 0.13 * aggregate + 0.24 * gutter + 0.055 * wheelPath;
 float depression = basin + (0.49 - scan.r) * 0.23;
-float level = depression - mix(1.10, 0.53, uStandingWater);
-float edgeWidth = max(0.024, fwidth(level) * 1.35);
-puddle = smoothstep(-edgeWidth, edgeWidth, level) * smoothstep(0.02, 0.18, uStandingWater);
+float poolDepth = uStandingWater * exposed;
+float level = depression - mix(1.10, 0.565, poolDepth);
+float projectedEdge = smoothstep(0.08, 0.49, roadFootprint);
+float edgeWidth = max(0.031 + projectedEdge * 0.15, fwidth(level) * 1.35);
+puddle = smoothstep(-edgeWidth, edgeWidth, level) * smoothstep(0.02, 0.18, poolDepth);
+vec3 displaced = puddle > 0.0 ? contactWater(vRoadWorld.xz, roadFootprint) * puddle : vec3(0.0);
+puddle *= 1.0 - displaced.z * ${ROAD_WAVES.drawdown};
 float dampRim = smoothstep(-0.12 - edgeWidth, -edgeWidth, level);
-dampRim *= smoothstep(0.0, 0.12, uStandingWater);
+dampRim *= smoothstep(0.0, 0.12, poolDepth);
 damp = max(damp, dampRim * 0.84);
 diffuseColor.rgb *= mix(1.0, 0.54, dampRim) * mix(1.0, 0.78, puddle);
 float nearGrit = 1.0 - smoothstep(0.035, 0.19, roadFootprint);
@@ -280,17 +332,20 @@ const PAINT_COVERAGE = `float paintAxis(float across, float footprint, float ena
 
 const roadReflection = (retained: boolean): string => `if (uMirror > 0.0) {
   vec3 roadView = normalize(cameraPosition - vRoadWorld);
-  float roadFresnel = 0.032 + 0.968 * pow(max(1.0 - roadView.y, 0.0), 4.8);
-  vec2 roadRipple = roadMipNormal.xy * mix(${ROAD.reflectionDistortion.join(', ')}, puddle) * (1.0 - distanceFilter) + dropWave * 0.006;
+  vec3 poolNormal = normalize(vec3(dropTilt.x, 1.0, dropTilt.y));
+  float facing = clamp(dot(roadView, poolNormal), 0.0, 1.0);
+  float roadFresnel = 0.032 + 0.968 * pow(max(1.0 - facing, 0.0), 4.8);
+  vec2 roadRipple = roadMipNormal.xy * mix(${ROAD.reflectionDistortion.join(', ')}, puddle) * (1.0 - distanceFilter) + waterProjection(roadView, dropTilt);
   vec2 roadUv = vReflectionCoord.xy / max(vReflectionCoord.w, 0.0001) + roadRipple;
   vec2 roadBorder = smoothstep(vec2(0.0), vec2(0.016), min(roadUv, 1.0 - roadUv));
   float puddleMip = mix(${ROAD.puddleMip.map(glsl).join(', ')}, distanceFilter);
   float surfaceMip = mix(${ROAD.asphaltMip}, puddleMip, puddle);
-  vec3 roadSample = sampleRoadReflection(roadUv, surfaceMip);
+  float scatter = mix(${ROAD.filmScatter} * damp, ${ROAD.rainScatter} * uRainRate, puddle);
+  vec3 roadSample = sampleRoadReflection(roadUv, surfaceMip, scatter);
   vec3 roadMirror = ${finiteRgb('roadSample')};
   if (vReflectionCoord.w > 0.0) {
     float film = ${retained ? 'max(max(damp, puddle), wheelTrace * 0.14)' : 'max(damp, wheelPath * 0.12)'};
-    float reflected = min(0.92, roadFresnel * mix(0.28, 1.0, puddle) * film * uMirror * uMirrorGain * roadBorder.x * roadBorder.y);
+    float reflected = min(0.92, roadFresnel * mix(mix(0.28, ${ROAD.wetMirror}, damp), 1.0, puddle) * film * uMirror * uMirrorGain * roadBorder.x * roadBorder.y);
     outgoingLight = mix(outgoingLight, roadMirror + reflectedLight.directSpecular, reflected);
   }
 }`;
@@ -306,6 +361,9 @@ float puddleRolloff = smoothstep(0.0, ${ROAD.puddleGlintFullCoverage}, puddle) *
 reflectedLight.directSpecular /= 1.0 + max(0.0, puddlePeak - ${ROAD.puddleGlintKnee}) * puddleRolloff;`;
 
 export interface RoadSurface {
+  readonly waves: RoadWaves;
+  readonly cover: THREE.Vector4;
+  readonly coverWidth: number;
   readonly material: THREE.MeshStandardMaterial;
   readonly retained: THREE.IUniform<number>;
   readonly wetness: THREE.IUniform<number>;
@@ -313,10 +371,13 @@ export interface RoadSurface {
   updateRain(rain: number, seconds: number, frameSeconds?: number): void;
 }
 
-export function createRoadSurface(reflection: PlanarReflection, laneWidth: number, edge: number, mirrorGain: number = 1, wornMalibu: boolean = false): RoadSurface {
+export function createRoadSurface(reflection: PlanarReflection, laneWidth: number, edge: number, mirrorGain: number = 1, wornMalibu: boolean = false, bridge?: Crossing | null): RoadSurface {
+  const cover = bridge ? new THREE.Vector4(bridge.x, bridge.z, bridge.tx, bridge.tz) : new THREE.Vector4();
+  const coverWidth = bridge ? bridge.road.halfWidth + TOWN.bridge.beyondCurb : 0;
   const wetness: THREE.IUniform<number> = { value: 1 };
   const tarSeal: THREE.IUniform<number> = { value: 1 };
   const retained = { value: 0 };
+  const waves = new RoadWaves();
   const roadTime = { value: 0 };
   const rainRate = { value: 0 };
   const material = new THREE.MeshStandardMaterial({
@@ -326,6 +387,7 @@ export function createRoadSurface(reflection: PlanarReflection, laneWidth: numbe
     metalness: 0,
     envMapIntensity: ROAD.environmentIntensity,
   });
+  material.addEventListener('dispose', () => waves.texture.dispose());
   material.customProgramCacheKey = () => wornMalibu ? 'malibu-worn-asphalt' : 'pbr-wet-road';
   material.onBeforeCompile = (shader) => {
     const profile = wornMalibu ? '\nvarying vec3 vRoadProfile;' : '';
@@ -334,6 +396,12 @@ export function createRoadSurface(reflection: PlanarReflection, laneWidth: numbe
     shader.uniforms['tReflection'] = { value: reflection.target.texture };
     shader.uniforms['uReflectionMatrix'] = { value: reflection.textureMatrix };
     shader.uniforms['uWetness'] = wetness;
+    shader.uniforms['uRoadCover'] = { value: cover };
+    shader.uniforms['uCoverWidth'] = { value: coverWidth };
+    if (wornMalibu) {
+      shader.uniforms['tRoadWaves'] = { value: waves.texture };
+      shader.uniforms['uWaveRegion'] = { value: waves.region };
+    }
     shader.uniforms['uTarSeal'] = tarSeal;
     shader.uniforms['uStandingWater'] = retained;
     shader.uniforms['uRoadTime'] = roadTime;
@@ -346,7 +414,7 @@ export function createRoadSurface(reflection: PlanarReflection, laneWidth: numbe
       .replace('#include <common>', '#include <common>\nuniform mat4 uReflectionMatrix;\nvarying vec4 vReflectionCoord;\nvarying vec3 vRoadWorld;' + profile + profileAttribute)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvec4 roadWorld = modelMatrix * vec4(transformed, 1.0);\nvRoadWorld = roadWorld.xyz;\nvReflectionCoord = uReflectionMatrix * vec4(roadWorld.x, roadWorld.y - reliefLift(roadWorld.xz), roadWorld.z, 1.0);' + assignProfile);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${ROAD_PARS}${profile}`)
+      .replace('#include <common>', `#include <common>\n${ROAD_PARS}${profile}${wornMalibu ? WAVE_FIELD : ''}`)
       .replace('#include <map_fragment>', asphalt(wornMalibu) + (wornMalibu ? MALIBU_ASPHALT : ''))
       .replace('#include <roughnessmap_fragment>', (wornMalibu ? `float roughnessFactor = mix(roughness * mix(0.78, 0.96, scan.g) - wheelTrace * traffic * ${ROAD.wheelGloss}, mix(${ROAD.dryTar}, ${glsl(TAR_SNAKES.roughness)}, damp), tarSeal);` : '#include <roughnessmap_fragment>') + `\nfloat wetRoughness = mix(${ROAD.puddleRoughness.join(', ')}, distanceFilter);
 roughnessFactor = clamp(mix(roughnessFactor * mix(1.0, 0.66, damp) * (1.0 - wheelPath * ${wornMalibu ? "0.11" : "0.16"} - oilStrip * 0.09) + shoulder * 0.12, wetRoughness, puddle), ${ROAD.puddleRoughness[0]}, 1.0);`)
@@ -359,12 +427,12 @@ if (grainClose > 0.01) {
 ${SPECULAR_ANTIALIAS}
 float dropNormMask = (1.0 - smoothstep(0.03, 0.16, roadFootprint)) * puddle * uRainRate;
 vec2 dropWave = puddleRipples(vRoadWorld.xz, uRoadTime, dropNormMask);
-vec2 dropTilt = dropWave * 0.24;
+vec2 dropTilt = dropWave * ${ROAD.rippleTilt}${wornMalibu ? ` + displaced.xy * ${ROAD_WAVES.tilt}` : ''};
 normal = normalize(mix(normal, nonPerturbedNormal, max(puddle * 0.94, distanceFilter)) + (viewMatrix * vec4(dropTilt.x, 0.0, dropTilt.y, 0.0)).xyz);`)
       .replace('#include <opaque_fragment>', `${roadReflection(wornMalibu)}\n#include <opaque_fragment>`);
     if (wornMalibu) shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_end>', MALIBU_SPECULAR);
   };
-  return { material, wetness, retained, tarSeal, updateRain(rain, seconds, frameSeconds = seconds) {
+  return { material, waves, cover, coverWidth, wetness, retained, tarSeal, updateRain(rain, seconds, frameSeconds = seconds) {
     const amount = Math.max(0, Math.min(1, rain));
     wetness.value = THREE.MathUtils.lerp(ROAD.dryWetness, 1, amount);
     rainRate.value = amount;
@@ -376,7 +444,7 @@ normal = normalize(mix(normal, nonPerturbedNormal, max(puddle * 0.94, distanceFi
   } };
 }
 
-export function roadPaint(colour: number, roughness: number, scuffed = false): THREE.MeshStandardMaterial {
+export function roadPaint(colour: number, roughness: number, scuffed = false, water?: Pick<RoadSurface, 'retained' | 'cover' | 'coverWidth'>): THREE.MeshStandardMaterial {
   const material = new THREE.MeshPhysicalMaterial({
     color: colour, roughness, specularIntensity: ROAD.paintSpecularIntensity,
     transparent: true,
@@ -403,6 +471,9 @@ diffuseColor.a *= 1.0 - scuffFlake * ${REPAIR.paintLoss};` : `
 diffuseColor.rgb *= vec3(0.92, 0.91, 0.88);`;
   material.onBeforeCompile = (shader) => {
     shader.uniforms['uPaintViewport'] = viewport;
+    shader.uniforms['uPaintWater'] = water?.retained ?? { value: 0 };
+    shader.uniforms['uRoadCover'] = { value: water?.cover ?? new THREE.Vector4() };
+    shader.uniforms['uCoverWidth'] = { value: water?.coverWidth ?? 0 };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nuniform vec2 uPaintViewport;\nattribute vec2 aPaintAcross;\nvarying vec2 vPaintWorld;\nvarying float vPaintAcross;\nvarying vec4 vPaintEdge;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -414,7 +485,7 @@ vec4 paintPosition = vec4(transformed, 1.0);
 vPaintWorld = (modelMatrix * paintPosition).xz;
 vPaintAcross = uv.x;`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec2 vPaintWorld;\nvarying float vPaintAcross;\nvarying vec4 vPaintEdge;\n${ROAD_NOISE}\n${PAINT_COVERAGE}`)
+      .replace('#include <common>', `#include <common>\nvarying vec2 vPaintWorld;\nvarying float vPaintAcross;\nvarying vec4 vPaintEdge;\nuniform float uPaintWater;\n${ROAD_NOISE}\n${COVERAGE}\n${PAINT_COVERAGE}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
 float paintFootprint = length(fwidth(vPaintWorld));
 float nearPaint = 1.0 - smoothstep(${ROAD.paintFootprint.join(', ')}, paintFootprint);
@@ -432,7 +503,12 @@ float bare = smoothstep(${ROAD.erosion.join(', ')}, 0.44 * flakes + 0.34 * fleck
 float readable = 1.0 - smoothstep(0.017, 0.16, chipScale);
 diffuseColor.a *= 1.0 - ${ROAD.paintLoss} * bare * readable;
 diffuseColor.rgb *= mix(0.77, 1.0, smoothstep(0.13, 0.84, abrasion));
-diffuseColor.a *= paintAxis(vPaintEdge.x, paintEdgeFootprint.x, vPaintEdge.z) * paintAxis(vPaintEdge.y, paintEdgeFootprint.y, vPaintEdge.w);`);
+float paintWater = smoothstep(0.06, 0.96, uPaintWater * rainExposure(vPaintWorld, paintFootprint)) * mix(0.54, 1.0, abrasion);
+diffuseColor.a *= mix(1.0, ${ROAD.wetPaintAlpha}, paintWater);
+diffuseColor.rgb *= mix(1.0, ${ROAD.wetPaintColour}, paintWater);
+diffuseColor.a *= paintAxis(vPaintEdge.x, paintEdgeFootprint.x, vPaintEdge.z) * paintAxis(vPaintEdge.y, paintEdgeFootprint.y, vPaintEdge.w);`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+roughnessFactor = mix(roughnessFactor, ${ROAD.wetPaintRoughness}, paintWater);`);
   };
   return material;
 }

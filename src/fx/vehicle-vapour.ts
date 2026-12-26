@@ -26,7 +26,7 @@ export const VAPOUR = {
   smokeAlpha: 0.33,
   dustAlpha: 0.24,
   sprayAlpha: 0.13,
-  spraySpeed: [11, 45],
+  spraySpeed: [3.2, 31],
   tyreContact: [0.14, 0.13],
   tyreCarry: 0.27,
   tyreJitter: 1.7,

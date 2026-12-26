@@ -10,6 +10,7 @@ import { Debris } from './debris.ts';
 import { createNearExhaust, type OfferExhaust } from './near-exhaust.ts';
 import { burst, Particles } from './particles.ts';
 import { SkidMarks } from './skid-marks.ts';
+import { createTyreSpray, type RoadExposure } from './tyre-spray.ts';
 import { createPlayerExhaust, tyreSmokeDemand, VAPOUR, VAPOUR_TILE } from './vehicle-vapour.ts';
 import { bodyContact, SCRAPE, WallScrape } from './wall-scrape.ts';
 
@@ -94,7 +95,7 @@ export function computeCarSurfaceFx(
   car: Pick<CarState, 'drifting' | 'slip' | 'speed' | 'wheelSpin' | 'onRoad'>,
   handbrake: boolean,
   roadMoisture: number,
-  exposedRain: number,
+  tyreWater: number,
   activeDrive: boolean,
   airborne: boolean,
   onWater = false,
@@ -120,7 +121,7 @@ export function computeCarSurfaceFx(
   const tyreDemand = tyreSmokeDemand(car, handbrake, roadMoisture);
   const dirtRate = car.onRoad ? 0 : clamp(car.speed / 20, 0, 1) * VAPOUR.dustRate;
   const smokeRate = tyreDemand * VAPOUR.tyreRate + dirtRate;
-  const sprayRate = car.onRoad ? smoothstep(...VAPOUR.spraySpeed, car.speed) * VAPOUR.sprayRate * exposedRain : 0;
+  const sprayRate = car.onRoad ? smoothstep(...VAPOUR.spraySpeed, car.speed) * VAPOUR.sprayRate * clamp(tyreWater, 0, 1) : 0;
   return {
     sliding,
     spinning,
@@ -178,6 +179,12 @@ export function computeHoodDamageFx(damageShare: number, wrecked = false): HoodD
   };
 }
 
+interface SurfaceWater {
+  readonly exposedRain: number;
+  readonly roadMoisture: number;
+  readonly tyreWater: number;
+}
+
 export interface RainlineCarFx {
   readonly overlays: readonly THREE.Object3D[];
   readonly offerExhaust: OfferExhaust;
@@ -185,13 +192,15 @@ export interface RainlineCarFx {
   onShift(): void;
   onImpact(car: CarState, airY: number, carVisual: CarVisual): { readonly sound: 'impact-heavy' | 'impact' | 'impact-light'; readonly loudness: number; readonly shake: number } | null;
   stepWallScrape(car: CarState, airY: number, dt: number): void;
-  emit(car: CarState, carVisual: CarVisual, input: CarInput, dt: number, exposedRain: number, roadMoisture: number, activeDrive: boolean, airborne?: boolean, chassisDamage?: number, wrecked?: boolean, onWater?: boolean, hovering?: boolean): void;
-  update(dt: number, exposedRain: number): void;
+  emit(car: CarState, carVisual: CarVisual, input: CarInput, dt: number, water: SurfaceWater, activeDrive: boolean, airborne?: boolean, chassisDamage?: number, wrecked?: boolean, onWater?: boolean, hovering?: boolean): void;
+  update(dt: number, exposedRain: number, streetWater: number, exposure: RoadExposure): void;
   clear(): void;
 }
 
 export function createRainlineCarFx(stage: Stage): RainlineCarFx {
-  const smoke = new Particles({ capacity: 480, map: smokeTexture(), atlasColumns: VAPOUR.tileColumns, additive: false, gravity: -0.9, drag: 1.2 });
+  const vapourMap = smokeTexture();
+  const smoke = new Particles({ capacity: 480, map: vapourMap, atlasColumns: VAPOUR.tileColumns, additive: false, gravity: -0.9, drag: 1.2 });
+  const spray = createTyreSpray(vapourMap);
   const sparks = new Particles({ capacity: 320, map: radialGlowTexture(), additive: true, gravity: 9, drag: 0.6 });
   const debris = new Debris();
   const skids = new SkidMarks(4);
@@ -204,17 +213,17 @@ export function createRainlineCarFx(stage: Stage): RainlineCarFx {
   sparks.object.layers.set(UNREFLECTED_LAYER);
   sparks.object.layers.enable(0);
   skids.object.layers.set(UNREFLECTED_LAYER);
-  stage.scene.add(debris.object, smoke.object, sparks.object, skids.object);
+  stage.scene.add(debris.object, smoke.object, sparks.object, skids.object, spray.object);
 
   let smokeDebt = 0;
-  let sprayDebt = 0;
+  let wakeDebt = 0;
   let flameDebt = 0;
   let wreckDebt = 0;
   let steamDebt = 0;
   let hoodSparkDebt = 0;
   let hoodFlameDebt = 0;
   let nextSmokeWheel = 0;
-  let nextSprayWheel = 0;
+  let nextWakeWheel = 0;
 
   let cachedRearVisual: CarVisual | null = null;
   let cachedRearWheels: CarVisual['wheels'][number][] = [];
@@ -232,7 +241,7 @@ export function createRainlineCarFx(stage: Stage): RainlineCarFx {
   };
 
   return {
-    overlays: [skids.object, smoke.object, sparks.object],
+    overlays: [skids.object, smoke.object, sparks.object, spray.object],
     offerExhaust: nearbyExhaust.offer,
     beginNearbyExhaust(camX, camZ, rangeMetres) {
       nearbyExhaust.begin(camX, camZ, rangeMetres);
@@ -263,11 +272,12 @@ export function createRainlineCarFx(stage: Stage): RainlineCarFx {
         burst(sparks, contact.x, airY + CAR_FX.impactContactHeight, contact.z, SCRAPE.count, SCRAPE.scatter, SCRAPE.colour);
       }
     },
-    emit(car, carVisual, input, dt, exposedRain, roadMoisture, activeDrive, airborne = false, chassisDamage = 0, wrecked = false, onWater = false, hovering = false) {
-      const surfaceFx = computeCarSurfaceFx(car, input.handbrake, roadMoisture, exposedRain, activeDrive, airborne, onWater, hovering);
+    emit(car, carVisual, input, dt, { exposedRain, roadMoisture, tyreWater }, activeDrive, airborne = false, chassisDamage = 0, wrecked = false, onWater = false, hovering = false) {
+      const surfaceFx = computeCarSurfaceFx(car, input.handbrake, roadMoisture, tyreWater, activeDrive, airborne, onWater, hovering);
       const { sliding, spinning, smokeRate } = surfaceFx;
       smokeDebt += smokeRate * dt;
-      sprayDebt += surfaceFx.sprayRate * dt;
+      wakeDebt += onWater ? surfaceFx.sprayRate * dt : 0;
+      spray.emit(car, carVisual, onWater ? 0 : surfaceFx.sprayRate / VAPOUR.sprayRate, dt, activeDrive);
       carVisual.wheels.forEach((wheel, i) => {
         carVisual.localToWorld(wheel.x, 0.05, wheel.z, point);
         const marking = surfaceFx.canMarkSkid && (sliding > 0.15 || (wheel.rear && (input.handbrake || spinning > 0)));
@@ -292,9 +302,9 @@ export function createRainlineCarFx(stage: Stage): RainlineCarFx {
           tile: rubber ? VAPOUR_TILE.rubber : VAPOUR_TILE.dust,
         });
       }
-      while (sprayDebt >= 1) {
-        sprayDebt -= 1;
-        if (!rearWheelPoint(carVisual, nextSprayWheel++, ...VAPOUR.sprayContact)) break;
+      while (wakeDebt >= 1) {
+        wakeDebt -= 1;
+        if (!rearWheelPoint(carVisual, nextWakeWheel++, ...VAPOUR.sprayContact)) break;
         smoke.spawn({
           x: point.x, y: point.y, z: point.z,
           vx: car.vx * VAPOUR.sprayCarry + between(Math.random, -VAPOUR.sprayJitter, VAPOUR.sprayJitter),
@@ -375,9 +385,11 @@ export function createRainlineCarFx(stage: Stage): RainlineCarFx {
         });
       }
     },
-    update(dt, exposedRain) {
+    update(dt, exposedRain, streetWater, exposure) {
+      spray.traffic(nearbyExhaust.nearby, dt, streetWater, exposure);
       nearbyExhaust.emit(dt, exposedRain);
       smoke.update(dt);
+      spray.update(dt);
       sparks.update(dt);
       debris.update(dt);
     },
@@ -385,7 +397,8 @@ export function createRainlineCarFx(stage: Stage): RainlineCarFx {
       debris.clear();
       nearbyExhaust.clear();
       playerExhaust.clear();
-      smokeDebt = sprayDebt = flameDebt = wreckDebt = steamDebt = hoodSparkDebt = hoodFlameDebt = 0;
+      spray.clear();
+      smokeDebt = wakeDebt = flameDebt = wreckDebt = steamDebt = hoodSparkDebt = hoodFlameDebt = 0;
       for (let i = 0; i < 4; i++) skids.lift(i);
     },
   };

@@ -140,7 +140,7 @@ export async function buildOpenWorldVenueAsync(
   await maybeYield();
   const grocery = buildGrocery(world);
   await step(0.74, 'Placing Street Details…', 'Mounting signals, bridges & street props');
-  const streets = buildTownStreets(world, crossings, townBridge(world));
+  const streets = buildTownStreets(world, crossings, townBridge(world), roads.road);
   await maybeYield();
   const streetPropsGroup = buildStreetBuildings(world);
   await step(0.80, 'Bringing Malibu to Life…', 'Populating traffic, beachgoers & street pedestrians');

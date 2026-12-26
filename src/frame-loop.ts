@@ -1,4 +1,8 @@
+import { onAnyRoad } from '../sim/world/roads.ts';
+import { sprayWater } from './fx/tyre-spray.ts';
 import { vehicleUser } from '../sim/world/road-users.ts';
+import { ballBone } from './character/gait.ts';
+import { ROAD_WAVES } from './world/road-waves.ts';
 import { createRoomPursuit } from './room-pursuit.ts';
 import * as THREE from 'three';
 import { computeBuildPreview, type BuildKind } from '../sim/building.ts';
@@ -177,6 +181,8 @@ export function createFrameLoop(deps: FrameLoopDeps): () => void {
   } = deps;
   const pursuit = createRoomPursuit(sim,net);
   const venue = openWorld.venue;
+  const roadExposure = (x: number, y: number, z: number) =>
+    Math.abs(y) < ROAD_WAVES.maxHeight && onAnyRoad(openWorld.world.index, x, z) ? 1 - THREE.MathUtils.clamp(openWorld.shelter(x, y, z), 0, 1) : 0;
   const wheelWorld = new THREE.Vector3();
   const hoodCameraWorld = new THREE.Vector3();
   const wheelYOffsets = new Float32Array(4);
@@ -437,13 +443,16 @@ export function createFrameLoop(deps: FrameLoopDeps): () => void {
     const shelter = Math.max(streetShelter, openWorld.shelter(focusX, focusY, focusZ));
     lastShelter = shelter;
     const exposedRain = atmo.rain * (1 - Math.max(0, Math.min(1, shelter)));
-    if (heroVeh && activeCarVisual.updateFinish) {
-      const carShelter = isDriving ? shelter : openWorld.shelter(carX, carY, carZ);
-      const carRain = garageSession.inGarage ? 0 : atmo.rain * (1 - Math.max(0, Math.min(1, carShelter)));
-      activeCarVisual.updateFinish(carRain, heroVeh.car.speed, dt);
-    }
+    const streetWater = sprayWater(atmo.rain, venue.road.retained.value);
     const heroMaxHp = heroVeh ? vehicleMaxHp(heroVeh.kind) : vehicleMaxHp('coupe');
-    if (heroVeh) carFx.emit(heroVeh.car, activeCarVisual, isDriving ? lastCarInput : IDLE_INPUT, dt, exposedRain, atmo.wetness, isDriving && !garageSession.inGarage, heroVeh.air.airborne, 1 - heroVeh.hp / heroMaxHp, heroVeh.hp <= 0, heroVeh.air.surface === 'water', heroVeh.kind === 'ufo');
+    if (heroVeh) {
+      const carShelter = isDriving ? shelter : openWorld.shelter(carX, carY, carZ);
+      const exposure = garageSession.inGarage ? 0 : 1 - THREE.MathUtils.clamp(carShelter, 0, 1);
+      const carRain = exposure * atmo.rain;
+      const water = { exposedRain: carRain, roadMoisture: atmo.wetness, tyreWater: exposure * streetWater };
+      activeCarVisual.updateFinish?.(carRain, heroVeh.car.speed, dt);
+      carFx.emit(heroVeh.car, activeCarVisual, isDriving ? lastCarInput : IDLE_INPUT, dt, water, isDriving && !garageSession.inGarage, heroVeh.air.airborne, 1 - heroVeh.hp / heroMaxHp, heroVeh.hp <= 0, heroVeh.air.surface === 'water', heroVeh.kind === 'ufo');
+    }
 
     stage.setCoastalSun(venue.sky.coastalSun);
     stage.setExposure(venue.sky.exposure);
@@ -474,7 +483,9 @@ export function createFrameLoop(deps: FrameLoopDeps): () => void {
     applyQaCameraOverride(stage.camera, getQaCameraOverride?.() ?? null);
     stage.camera.updateMatrixWorld();
     phone.showPickup();
-    atmosphere.updateVisuals(stage.camera.position, stage, state.elapsed, atmo.rain, shelter, atmo.sunset);
+    const eye = stage.camera.position;
+    const lensShelter = garageSession.inGarage || atmo.rain <= 0 ? 1 : openWorld.shelter(eye.x, eye.y, eye.z);
+    atmosphere.updateVisuals(eye, stage, state.elapsed, atmo.rain, lensShelter, atmo.sunset, promotedHeroActive ? activeCarVisual.root : undefined);
 
     if (heroVeh) stage.setExhaustHeat(activeCarVisual.root.matrixWorld, activeCarVisual.exhausts, detailViewport.height, heroVeh.car.speed, heroVeh.car.boosting ? 1 : lastCarInput.throttle, atmo.wetness, dt);
     venue.sky.update(stage.camera, state.elapsed);
@@ -563,7 +574,7 @@ export function createFrameLoop(deps: FrameLoopDeps): () => void {
     const gull = openWorld.gullCall(state.elapsed, focusX, focusZ, axes[0] ?? 1, axes[2] ?? 0);
     if (gull) audio.play('coastal-gulls', gull.volume, gull.rate, gull.pan);
     coastalAmbience.update({ x: focusX, y: focusY, z: focusZ, shoreZ: shoreAt(sim.world.malibu.map, focusX), shelter, driving: isDriving, elapsed: state.elapsed, rightX: axes[0] ?? 1, rightZ: axes[2] ?? 0 });
-    carFx.update(dt, exposedRain);
+    carFx.update(dt, exposedRain, streetWater, roadExposure);
     glass.update(dt, presented.ragdoll?.ejected ? presented.ragdoll.elapsed : undefined);
     burnableVehicles.length = 0;
     for (const v of sim.vehicles) burnableVehicles.push(v);
@@ -582,6 +593,19 @@ export function createFrameLoop(deps: FrameLoopDeps): () => void {
       heroShelter: shelter,
       shelterAt: openWorld.shelter,
     });
+    const { waves, retained } = venue.road;
+    const exposed = !garageSession.inGarage && shelter < ROAD_WAVES.cover;
+    const rolling = exposed && promotedHeroActive && isDriving && heroVeh && heroVeh.kind !== 'ufo'
+      && heroVeh.car.onRoad && !heroVeh.air.airborne && heroVeh.air.surface !== 'water' ? heroVeh : null;
+    if (waves.begin(focusX, focusZ, dt, retained.value, rolling?.id ?? null)) {
+      if (rolling) waves.drive(activeCarVisual, rolling.car.speed, dt);
+      if (exposed && player.mode.kind === 'on-foot' && player.grounded && player.alive && !player.platform
+          && !player.ragdoll && !player.swimming && !player.sliding && !player.mantle && player.chute === 'none' && activeActorIds.has(human.id)) {
+        const rig = rigPool.getOrCreate(human.id);
+        for (const side of rig.footPlanter.landed) waves.foot(ballBone(rig.root, side).getWorldPosition(wheelWorld));
+      }
+      waves.publish();
+    }
     footMotion.update({
       onFoot: player.mode.kind === 'on-foot', alive: player.alive, ragdoll: player.ragdoll !== null,
       x: player.x, z: player.z, vy: player.vy, grounded: player.grounded,

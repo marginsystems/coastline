@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { pierDeckMaterial } from './pier-deck.ts';
 import { roadPointAt, roadSample, type Road } from '../../../sim/world/roads.ts';
-import { TOWN, type Crossing } from '../../../sim/world/town.ts';
+import { TOWN, townBridge, type Crossing } from '../../../sim/world/town.ts';
 import { shoreAt, type World } from '../../../sim/world/world.ts';
 import type { PlanarReflection } from '../../render/reflection.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
@@ -195,8 +195,8 @@ function finalizeRoadSurfaces(world: World, surface: ReturnType<typeof createRoa
   const overlays: THREE.Object3D[] = [];
   const { asphalt, deck, paint, walks, streetWalks, curbs, gutters, yellow, markers } = buffers;
   const roads = buildSectorMeshes(mergeGeometries(asphalt), surface.material, 'Malibu asphalt', 'pavement', 'unreflected');
-  const lines = buildSectorMeshes(mergeGeometries(paint), roadPaint(look.whiteLine, look.whiteRoughness), 'Malibu white lines', 'paint', 'unreflected');
-  const yellowLines = buildSectorMeshes(mergeGeometries(yellow), roadPaint(look.centreYellow, look.yellowRoughness), 'Malibu yellow lines', 'paint', 'unreflected');
+  const lines = buildSectorMeshes(mergeGeometries(paint), roadPaint(look.whiteLine, look.whiteRoughness, false, surface), 'Malibu white lines', 'paint', 'unreflected');
+  const yellowLines = buildSectorMeshes(mergeGeometries(yellow), roadPaint(look.centreYellow, look.yellowRoughness, false, surface), 'Malibu yellow lines', 'paint', 'unreflected');
   overlays.push(...lines, ...yellowLines);
   const sidewalks = buildSectorMeshes(mergeGeometries(walks), streetConcrete(false, surface.wetness), 'Malibu sidewalks and garage aprons', 'pavement', 'probe-skip');
   const wood = new THREE.MeshStandardMaterial({ map: tiledTexture(surfaceUrl('bark', 'diff'), true, 1, 1), normalMap: tiledTexture(surfaceUrl('bark', 'nor_gl'), false, 1, 1), color: look.pierTint, roughness: look.pierRoughness });
@@ -267,7 +267,7 @@ function emptyRoadBuffers(): RoadBuffers {
 
 export function buildRoads(world: World, reflection: PlanarReflection, crossings: readonly Crossing[]): RoadSurfaces {
   const look = ROAD_SURFACES;
-  const surface = createRoadSurface(reflection, look.laneMetres, look.shoulderMetres, 1, true);
+  const surface = createRoadSurface(reflection, look.laneMetres, look.shoulderMetres, 1, true, townBridge(world));
   const buffers = emptyRoadBuffers();
   const y = groundLift('pavement'), line = y + groundLift('paint');
   const ribbons = trimJunctions(world.roads);
@@ -278,7 +278,7 @@ export function buildRoads(world: World, reflection: PlanarReflection, crossings
 
 export async function buildRoadsAsync(world: World, reflection: PlanarReflection, crossings: readonly Crossing[], yieldStep: () => Promise<void>): Promise<RoadSurfaces> {
   const look = ROAD_SURFACES;
-  const surface = createRoadSurface(reflection, look.laneMetres, look.shoulderMetres, 1, true);
+  const surface = createRoadSurface(reflection, look.laneMetres, look.shoulderMetres, 1, true, townBridge(world));
   const buffers = emptyRoadBuffers();
   const y = groundLift('pavement'), line = y + groundLift('paint');
   const ribbons = await trimJunctionsAsync(world.roads, yieldStep);

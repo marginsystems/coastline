@@ -12,7 +12,7 @@ import { SIGNAL_MAST, signalFallTransform, type SignalMast } from '../../../sim/
 import type { World } from '../../../sim/world/world.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { boxes, type BoxPlacement } from '../coast/ribbon.ts';
-import { roadPaint } from '../road-material.ts';
+import { roadPaint, type RoadSurface } from '../road-material.ts';
 import { crossingBands, pedestrianIndicator } from './town-crossing-paint.ts';
 import { buildViaduct, highwayApproaches, VIADUCT } from './town-viaduct.ts';
 import { between, seededRandom } from '../random.ts';
@@ -165,10 +165,10 @@ function signalFaces(point: Crossing, masts: readonly SignalMast[], heads: BoxPl
   return { masts: mounted, light };
 }
 
-export function buildTownStreets(world: World, crossings: readonly Crossing[], bridge: Crossing | null): {
+export function buildTownStreets(world: World, crossings: readonly Crossing[], bridge: Crossing | null, water?: RoadSurface): {
   group: THREE.Group; overlays: THREE.Object3D[];
   detail(x: number, z: number, range: number): void;
-  update(seconds: number): void; shelter(x: number, z: number): number;
+  update(seconds: number): void; shelter(x: number, y: number, z: number): number;
 } {
   const group = new THREE.Group();
   const markings: BoxPlacement[] = [], heads: BoxPlacement[] = [], concrete: BoxPlacement[] = [];
@@ -271,7 +271,7 @@ export function buildTownStreets(world: World, crossings: readonly Crossing[], b
     const facing = board.side * SIDEWALK.highwayAlong;
     signage(board.point, board.title, board.subtitle, offset, facing, STREET.signY, STREET.highwaySupports);
   }
-  const paint = onGround(boxes(markings, roadPaint(STREET.roadPaint, 0.86, true)), 'paint');
+  const paint = onGround(boxes(markings, roadPaint(STREET.roadPaint, 0.86, true, water)), 'paint');
   paint.name = 'Malibu crossing paint';
   paint.receiveShadow = true;
   paint.layers.set(UNREFLECTED_LAYER);
@@ -442,8 +442,8 @@ export function buildTownStreets(world: World, crossings: readonly Crossing[], b
         walks.show(i, indicator);
       });
     },
-    shelter(x, z) {
-      if (!bridge) return 0;
+    shelter(x, y, z) {
+      if (!bridge || y >= TOWN.bridge.clearance) return 0;
       const dx = x - bridge.x, dz = z - bridge.z;
       const side = Math.abs(dx * bridge.nx + dz * bridge.nz);
       const along = Math.abs(dx * bridge.tx + dz * bridge.tz);

@@ -63,6 +63,11 @@ async function malibuGround(): Promise<THREE.Group> {
   shrubs.update(-2.7, 220, 1);
   const lotLife = (await import('./city-lot-life.ts')).buildCityLotLife(world);
   lotLife.update(-2.7, 220, 0);
+  const bridge = townBridge(world);
+  assert.ok(bridge);
+  const streets = (await import('./town-streets.ts')).buildTownStreets(world, crossings, bridge);
+  assert.equal(streets.shelter(bridge.x, 1, bridge.z), 1);
+  assert.equal(streets.shelter(bridge.x, 7, bridge.z), 0);
   const pieces: THREE.Object3D[] = [
     lotLife.group, shrubs.group, neon.group,
     shade.mesh, gutters.pools,
@@ -70,7 +75,7 @@ async function malibuGround(): Promise<THREE.Group> {
     (await import('./road-surfaces.ts')).buildRoads(world, new PlanarReflection(1), crossings).group,
     venue.buildHills(world, [], null).group,
     venue.buildRamps(world).group,
-    (await import('./town-streets.ts')).buildTownStreets(world, crossings, townBridge(world)).group,
+    streets.group,
     (await import('./red-curbs.ts')).buildRedCurbs(world, crossings).group,
     (await import('./road-shoulders.ts')).buildRoadShoulders(world),
     (await import('./latigo-frontage.ts')).buildLatigoFrontage(world).group,
