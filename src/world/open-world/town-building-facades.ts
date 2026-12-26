@@ -17,6 +17,7 @@ import type { ShopUnit } from '../../../sim/world/shopfronts.ts';
 import type { Block, World } from '../../../sim/world/world.ts';
 import { seededRandom } from '../random.ts';
 import { dockHardware } from './dock-hardware.ts';
+import { drawHomeWindow, homeBands, HOME_WALLS, homeRearBalcony, homeRearWindows, homeRoomWindows, homeStoreys, type HomeWindow, homeUpperWindows } from './home-walls.ts';
 import { louvreBank, solarShade, wallFittings } from './facade-fittings.ts';
 import { shopfrontPieces } from './shopfront-pieces.ts';
 import {
@@ -109,7 +110,6 @@ export const BUILDINGS = {
   rearBackset: 0.065,
   rearFrame: 0.12,
   rearFrameDepth: 0.14,
-  rearBalconySize: [0.2, 1.38],
   litNightIntensity: 0.9,
   litDayIntensity: 0.14,
   facadeShardSeeds: [117, 531, 723],
@@ -241,8 +241,13 @@ export function facade(
     }
     return fittings.finish();
   }
+  const place = (window: HomeWindow): void => {
+    if (!home) return;
+    const lamp = random() < BUILDINGS.occupiedShare, tints = lamp ? BUILDINGS.litWindow : BUILDINGS.darkGlass;
+    drawHomeWindow(add, addNear, window, home, { lit: lamp, tint: tints[Math.floor(random() * tints.length)] ?? BUILDINGS.windowDark });
+  };
   if (face === 'rear' && home) {
-    const { rearGlazingShare, rearGlassHeight, rearGlassSill, rearBackset, rearFrame, rearFrameDepth, rearBalconySize } = BUILDINGS;
+    const { rearGlazingShare, rearGlassHeight, rearGlassSill, rearBackset, rearFrame, rearFrameDepth } = BUILDINGS;
     const width = Math.min(FACADE.bayWidth, span * rearGlazingShare);
     const y = rearGlassSill + rearGlassHeight / 2;
     for (const lane of BUILDINGS.rearBays) {
@@ -252,18 +257,10 @@ export function facade(
       add('wall', u, y - rearGlassHeight / 2, rearFrameDepth, [width + rearFrame, rearFrame, rearFrameDepth * 2], home.trim);
       add('metal', u, y, rearFrameDepth, [rearFrame, rearGlassHeight, rearFrameDepth], home.door);
     }
-    if (home.name !== 'cottage') {
-      const level = appliedHeight / 2;
-      const [thickness, reach] = rearBalconySize;
-      const balcony = width * 1.65;
-      add('wall', 0, level, reach / 2, [balcony, thickness, reach], home.trim);
-      add('glass', 0, level + rearGlassSill + rearGlassHeight / 2, rearBackset, [width, rearGlassHeight, rearFrame], BUILDINGS.windowDark);
-      add('metal', 0, level + BUILDINGS.railHeight, reach, [balcony, rearFrame, rearFrame], home.door);
-      for (const at of BUILDINGS.rearBays) {
-        const u = at * balcony * 2;
-        add('metal', u, level + BUILDINGS.railHeight / 2, reach, [rearFrame, BUILDINGS.railHeight, rearFrame], home.door);
-      }
-    }
+    const balcony = home.name !== 'cottage';
+    homeBands(add, span, appliedHeight, stone);
+    if (balcony) homeRearBalcony(add, addNear, span, appliedHeight, home, BUILDINGS.windowDark);
+    homeRearWindows(span, appliedHeight, form, balcony).forEach(place);
     return fittings.finish();
   }
   if (!front && !units && kind === 'shop' && appliedHeight < BUILDINGS.plannedWallHeight) {
@@ -279,10 +276,15 @@ export function facade(
     }
     return fittings.finish();
   }
-  if (!front && !units && kind === 'house') {
-    const windowY = appliedHeight * 0.53;
-    if (!crowdsCentre) placeMural();
-    add('glass', 0, windowY, 0.05, [span * 0.18, 1.18, 0.08], BUILDINGS.windowDark);
+  const plan = world.homes.get(block);
+  if (!front && home && plan) {
+    const rooms = homeRoomWindows(plan, quarter);
+    homeBands(add, span, appliedHeight, stone);
+    for (const window of [...rooms, ...homeUpperWindows(rooms, span, appliedHeight, form)]) place(window);
+    if (rooms.length === 0) {
+      fittings.panel(span * HOME_WALLS.meter);
+      fittings.condenser(span * HOME_WALLS.condenser);
+    }
     return fittings.finish();
   }
   const suites = seededRandom(Math.round(tone * 0x5ffebc21));
@@ -291,7 +293,9 @@ export function facade(
   const character = facadeCharacter(kind, tone);
   const punched = character === 'punched';
   const profile = character === 'curtain' ? TOWER_FACADES[form] : undefined;
-  const { bays, floors, bay, floorHeight, bayCentre } = facadeWindowGrid(span, appliedHeight, character, form);
+  const grid = facadeWindowGrid(span, appliedHeight, character, form), { bays, bay, bayCentre } = grid;
+  const storeys = home ? homeStoreys(appliedHeight) : null;
+  const floors = storeys ? storeys.upper + 1 : grid.floors, floorHeight = storeys?.height ?? grid.floorHeight;
   const entryColumn = Math.floor(bays / 2);
   const glazed = windowPlan(character, face, floors, bays, (tone * 7919 + Math.abs(yaw) * 0.618) % 1);
   const keepsMural = muralBay !== null && kind === 'shop';
@@ -301,7 +305,7 @@ export function facade(
   }
   for (let floor = 0; floor < floors; floor++) {
     if (home && front && floor === 0) continue;
-    const base = floor * floorHeight;
+    const base = storeys?.base(floor) ?? floor * floorHeight;
     const occupiedFloor = suites() < BUILDINGS.officeFloorOn;
     let occupiedSuite = false;
     const retail = floor === 0 && units !== null;

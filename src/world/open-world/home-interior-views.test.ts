@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
+import { HOME } from '../../../sim/world/home-layout.ts';
 import { pieceSpan } from '../../../sim/world/home-rooms.ts';
 import { MALIBU } from '../../../sim/world/malibu.ts';
 import { buildWorld } from '../../../sim/world/world.ts';
@@ -87,4 +88,14 @@ test('every room has a lamp, and pictures only draw near the player', () => {
   views.update(0, 0);
   assert.equal(shown(), 0);
   views.dispose();
+});
+
+test('no lining, floor or skirting shows through the outer side and rear walls', () => {
+  for (const { plan, form, pick } of homes) {
+    const back = new THREE.Matrix4().makeRotationY(plan.yaw).setPosition(plan.x, 0, plan.z).invert(), side = plan.width / 2 - HOME.wall / 2, rear = plan.depth / 2 - HOME.wall / 2;
+    for (const [part, items] of Object.entries(homeStructure(plan, form))) for (const { matrix } of items) {
+      const box = UNIT.clone().applyMatrix4(back.clone().multiply(matrix));
+      assert.ok(box.min.x > -side && box.max.x < side && box.min.z > -rear, `home ${pick}: ${part} at ${JSON.stringify(box)}`);
+    }
+  }
 });

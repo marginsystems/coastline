@@ -86,8 +86,9 @@ export function homeStructure(plan: HomeLayout, form: number): Structure {
   }
   for (const wall of plan.shell) {
     if (wall.z < plan.depth / 2 - HOME.wall || wall.top > HOME.ceiling) continue;
-    plaster(wall.x, (wall.top + wall.bottom) / 2, (depth - lining) / 2, wall.width, wall.top - wall.bottom, lining, paint);
-    if (wall.bottom === 0) trim(wall.x, low, (depth - lining - proud) / 2, wall.width, skirt, lining + proud, skirtTint);
+    const from = Math.max(wall.x - wall.width / 2, -width / 2), to = Math.min(wall.x + wall.width / 2, width / 2), along = (from + to) / 2;
+    plaster(along, (wall.top + wall.bottom) / 2, (depth - lining) / 2, to - from, wall.top - wall.bottom, lining, paint);
+    if (wall.bottom === 0) trim(along, low, (depth - lining - proud) / 2, to - from, skirt, lining + proud, skirtTint);
   }
   for (const wall of partitions) {
     plaster(wall.x, (wall.top + wall.bottom) / 2, wall.z, wall.width, wall.top - wall.bottom, wall.depth, paint);
