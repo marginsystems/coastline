@@ -7,6 +7,8 @@ interface StarShader {
   starRadius(flux: number, pixel: number): number;
   starShape(apart: number, radius: number): number;
   starResolved(pixel: number): number;
+  starBend(across: number): number;
+  starCrowd(across: number, up: number): number;
   starGrid(slope: number): number;
   starSlope(grid: number): number;
 }
@@ -16,8 +18,8 @@ const smoothstep = (low: number, high: number, value: number): number => {
   return t * t * (3 - 2 * t);
 };
 const script = STAR_SCALAR_GLSL.replace(/float (\w+)\(([^)]*)\) \{/g, (_, name: string, inputs: string) => `function ${name}(${inputs.replaceAll('float ', '')}) {`);
-const shader: StarShader = new Function('min', 'max', 'log2', 'exp2', 'atan', 'tan', 'smoothstep', `${script}\nreturn { starFlux, starRadius, starShape, starResolved, starGrid, starSlope };`)(
-  Math.min, Math.max, Math.log2, (value: number) => 2 ** value, Math.atan, Math.tan, smoothstep,
+const shader: StarShader = new Function('min', 'max', 'log2', 'exp2', 'atan', 'tan', 'sin', 'smoothstep', `${script}\nreturn { starFlux, starRadius, starShape, starResolved, starBend, starCrowd, starGrid, starSlope };`)(
+  Math.min, Math.max, Math.log2, (value: number) => 2 ** value, Math.atan, Math.tan, Math.sin, smoothstep,
 );
 
 const VIEW_RADIANS = 1.05;
@@ -31,8 +33,14 @@ test('most stars are faint and only a few are bright', () => {
   assert.ok(Math.max(...flux) <= STAR_FIELD.brightest && Math.min(...flux) >= STAR_FIELD.faintest);
 });
 
-test('stars are spread unevenly like a real sky, with most cells empty', () => {
-  assert.ok(STAR_FIELD.share < 0.2);
+test('stars are spread unevenly like a real sky, with most cells empty and no straight rows', () => {
+  const half = STAR_FIELD.cellsAcross / 2, cells = Array.from({ length: STAR_FIELD.cellsAcross ** 2 }, (_, i) => shader.starCrowd(i % STAR_FIELD.cellsAcross - half, Math.floor(i / STAR_FIELD.cellsAcross) - half));
+  const share = cells.reduce((sum, crowd) => sum + crowd, 0) / cells.length * STAR_FIELD.share;
+  assert.ok(share > 0.12 && share < 0.2, `${share}`);
+  assert.ok(Math.max(...cells) > Math.min(...cells) * 4);
+  const bends = Array.from({ length: 30 }, (_, x) => shader.starBend(x));
+  assert.ok(Math.max(...bends) - Math.min(...bends) > 1.5);
+  assert.ok(STAR_FIELD.shift > 1);
 });
 
 test('a star is a fine point on every screen, yet never thinner than a pixel', () => {
@@ -47,7 +55,7 @@ test('a star is a fine point on every screen, yet never thinner than a pixel', (
 
 test('a star fades out before the edge of its cell cuts it', () => {
   for (const rows of [600, 720, 1006, 2012]) {
-    const nearest = Math.PI / 2 / STAR_FIELD.cellsAcross * STAR_FIELD.margin * 0.8, radius = shader.starRadius(STAR_FIELD.brightest, pixelAt(rows));
+    const nearest = Math.PI / 2 / STAR_FIELD.cellsAcross * STAR_FIELD.margin * 0.8 * Math.cos(Math.atan(STAR_FIELD.bend * STAR_FIELD.bendRate)), radius = shader.starRadius(STAR_FIELD.brightest, pixelAt(rows));
     assert.ok(shader.starShape(nearest, radius) < 0.12, `${rows} rows: ${shader.starShape(nearest, radius).toFixed(3)}`);
   }
 });

@@ -9,7 +9,7 @@ import { createShadowLight, type Sky } from './sky.ts';
 import { bridgeSky, skyShares } from './sky-bridge.ts';
 import { skyEnvironment } from './sky-environment.ts';
 import { createSkyRotation, loadSkyPanorama, skyProjection, SKY_PANORAMA_GLSL } from './sky-panorama.ts';
-import { STAR_FIELD_GLSL, withoutStars } from './star-field.ts';
+import { STAR_FIELD, STAR_FIELD_GLSL, withoutStars } from './star-field.ts';
 import { streetLight } from './street-light.ts';
 
 export const NIGHT = {
@@ -186,7 +186,7 @@ void main(){
   float nightWeight = 1.0 - uDay;
   if(uDay < 0.999){
     float cloudCover = mix(1.0, 1.0 - smoothstep(${DAY.starCloudFade[0]}, ${DAY.starCloudFade[1]}, uClouds), uTown);
-    if (uStars > 0.0) colour += starField(dir, uTime) * uStars * nightWeight * (1.0 - cloud) * cloudCover * smoothstep(0.03, 0.22, dir.y);
+    if (uStars > 0.0) colour += starField(dir, uTime) * uStars * nightWeight * (1.0 - smoothstep(${STAR_FIELD.behindCloud[0]}, ${STAR_FIELD.behindCloud[1]}, cloud)) * cloudCover * smoothstep(0.03, 0.22, dir.y);
     float angle = acos(clamp(dot(dir, uMoon), -1.0, 1.0));
     float moonVisible = mix(1.0, smoothstep(-0.06, 0.05, uMoon.y), uTown) * nightWeight;
     float halo = exp(-angle * 9.0);
