@@ -5,6 +5,7 @@ import { onCornerBed } from './corner-beds.ts';
 import { bakeGrassFieldFast, bakeGrassFieldSliced, type BakedGrassField } from './grass-field-bake.ts';
 import { onParkPath, PARK_PATH } from '../../../sim/world/park-paths.ts';
 import { PARK_CUT_GLSL, parkCuts } from './park-cuts.ts';
+import { PAVING_MASK_GLSL, pavingUniforms, type PavingUniforms } from './paving-mask.ts';
 import { OPEN_LAND, OPEN_LAND_GLSL, openLandUniforms } from './open-land.ts';
 import { GRASS_LAMP_GLSL, grassLamps } from './grass-lamps.ts';
 import { APRON, harborApron, onApron } from './harbor-paving.ts';
@@ -272,6 +273,7 @@ const GRASS_VERT = `
   uniform vec4 uFieldBounds;
   uniform vec2 uParkZ;
   ${PARK_CUT_GLSL}
+  ${PAVING_MASK_GLSL}
   ${GRASS_LAMP_GLSL}
   uniform float uTile;
   uniform float uInner;
@@ -311,6 +313,7 @@ const GRASS_VERT = `
       return;
     }
     if (min(pathZ.x, pathZ.y) <= ${PARK_PATH.reach}) hd.g *= parkGrass(world);
+    hd.g *= offPaving(world);
     float rootY = hd.r + (1.0 - step(0.014, hd.r)) * -0.03 - mix(0.016, 0.057, hd.b);
     vec3 viewZ = vec3(viewMatrix[0].z, viewMatrix[1].z, viewMatrix[2].z);
     float depth = -dot(viewZ, vec3(world.x, rootY, world.y)) - viewMatrix[3].z;
@@ -476,7 +479,7 @@ const GRASS_PALETTE = {
   nightGround: srgb(0.08, 0.12, 0.08),
 } as const;
 
-interface SharedGrassUniforms {
+interface SharedGrassUniforms extends PavingUniforms {
   uTime: THREE.IUniform<number>;
   uViewportHeight: THREE.IUniform<number>;
   uWetness: THREE.IUniform<number>;
@@ -587,6 +590,7 @@ function assembleLushGrass(world: World, baked: BakedGrassField): LushGrass {
     uCenter: { value: new THREE.Vector2() },
     uParkZ: { value: new THREE.Vector2(world.trails[0]?.z ?? (baked.minZ - PARK_PATH.reach * 2), world.trails[1]?.z ?? (baked.minZ - PARK_PATH.reach * 2)) },
     ...parkCuts(world.parkGrounds),
+    ...pavingUniforms(world),
     ...openLandUniforms(world),
     uCar: { value: new THREE.Vector3(0, -100, 0) },
     uSunDir: { value: new THREE.Vector3(0.4, 0.7, -0.35).normalize() },
@@ -654,6 +658,7 @@ function assembleLushGrass(world: World, baked: BakedGrassField): LushGrass {
       blooms.dispose();
       fieldTexture.dispose();
       shared.uMeadowColour.value.dispose();
+      shared.uPaving.value.dispose();
       for (const layer of layers) {
         layer.patches.table.dispose();
         layer.mesh.geometry.dispose();
