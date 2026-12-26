@@ -5,6 +5,7 @@ import { onCornerBed } from './corner-beds.ts';
 import { bakeGrassFieldFast, bakeGrassFieldSliced, type BakedGrassField } from './grass-field-bake.ts';
 import { onParkPath, PARK_PATH } from '../../../sim/world/park-paths.ts';
 import { PARK_CUT_GLSL, parkCuts } from './park-cuts.ts';
+import { OPEN_LAND, OPEN_LAND_GLSL, openLandUniforms } from './open-land.ts';
 import { GRASS_LAMP_GLSL, grassLamps } from './grass-lamps.ts';
 import { APRON, harborApron, onApron } from './harbor-paving.ts';
 import { roadsideBlooms } from './roadside-blooms.ts';
@@ -42,43 +43,7 @@ export const MEADOW_GROUND = {
   lawnLift: 1.12,
 } as const;
 
-const LATIGO = {
-  start: 370, inland: 489, centre: 72, width: 172, end: 327,
-  axisX: [0.291, 0.087, 0.83], axisZ: [-0.239, 0.33, -1.2], detail: 0.42, speckle: 0.43,
-  frequency: 0.16, warp: 2.28, grain: 4.4, midpoint: 0.15,
-  dry: 0.61, drift: 0.18, low: 0.28, high: 0.97, luminance: [0.28, 0.62, 0.10],
-  hay: [3.85, 2.64, 1.05], dust: [1.74, 1.26, 0.72], damp: 0.30,
-  clump: [0.42, 0.74], stem: 1.19,
-  coast: { west: [495, 607], east: [745, 867], foot: [389, 466], rim: [509, 547], sun: 0.81 },
-} as const;
-
-const LATIGO_MASK = `
-float latigoMask(vec2 p) {
-  float canyon = smoothstep(${LATIGO.start}.0, ${LATIGO.inland}.0, -p.x)
-    * (1.0 - smoothstep(${LATIGO.width}.0, ${LATIGO.end}.0, abs(p.y + ${LATIGO.centre}.0)));
-  float shore = smoothstep(${LATIGO.coast.foot.map(v => v.toFixed(1)).join(', ')}, p.y)
-    * (1.0 - smoothstep(${LATIGO.coast.rim.map(v => v.toFixed(1)).join(', ')}, p.y));
-  float outer = max(smoothstep(${LATIGO.coast.east.map(v => v.toFixed(1)).join(', ')}, p.x),
-    smoothstep(${LATIGO.coast.west.map(v => v.toFixed(1)).join(', ')}, -p.x));
-  return max(canyon, shore * outer * ${LATIGO.coast.sun});
-}`;
-
-const LATIGO_DRY = `
-${LATIGO_MASK}
-vec3 canyonSoil(vec3 base, vec2 p, float tuft) {
-  float mask = latigoMask(p);
-  if (mask == 0.0) return base;
-  vec3 ridge = sin(p.x * vec3(${LATIGO.axisX.join(', ')}) + p.y * vec3(${LATIGO.axisZ.join(', ')}));
-  float patchValue = ridge.x * ridge.y + ridge.z * ${LATIGO.detail};
-  patchValue += ${LATIGO.speckle} * sin(p.y * ${LATIGO.frequency} + ridge.y * ${LATIGO.warp});
-  patchValue += clamp((tuft - ${LATIGO.midpoint}) * ${LATIGO.grain}, -1.0, 1.0);
-  float dry = smoothstep(${LATIGO.low}, ${LATIGO.high}, ${LATIGO.dry} + ${LATIGO.drift} * patchValue);
-  float value = dot(base, vec3(${LATIGO.luminance.join(', ')}));
-  vec3 straw = mix(vec3(${LATIGO.dust.join(', ')}), vec3(${LATIGO.hay.join(', ')}), dry);
-  return mix(base, value * straw, mask * mix(${LATIGO.damp}, 1.0, dry));
-}`;
-
-export function meadowMaterial(): THREE.MeshStandardMaterial {
+export function meadowMaterial(world: World): THREE.MeshStandardMaterial {
   const ground = MEADOW_GROUND;
   const map = tiledTexture(surfaceUrl(ground.surface, 'diff'), true, 1, 1);
   const normalMap = tiledTexture(surfaceUrl(ground.surface, 'nor_gl'), false, 1, 1);
@@ -88,13 +53,15 @@ export function meadowMaterial(): THREE.MeshStandardMaterial {
   });
   material.customProgramCacheKey = () => 'malibu-verge';
   material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, openLandUniforms(world));
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
-${LATIGO_DRY}`)
+${OPEN_LAND_GLSL}`)
       .replace('#include <map_fragment>', `
 vec3 sod = texture2D(map, vMapUv).rgb;
 vec3 scatter = texture2D(map, mat2(0.73, -0.54, 0.54, 0.73) * vMapUv).rgb;
-vec3 soilPatch = texture2D(map, vMapUv * ${(ground.tileMetres / ground.patchMetres).toFixed(4)}, 3.0).rgb;
+vec2 patchAt = vMapUv * ${(ground.tileMetres / ground.patchMetres).toFixed(4)};
+vec3 soilPatch = mix(texture2D(map, patchAt, 3.0).rgb, texture2D(map, mat2(0.31, 0.22, -0.22, 0.31) * patchAt, 1.5).rgb, 0.5);
 float damp = smoothstep(0.11, 0.32, soilPatch.g);
 vec3 verge = mix(scatter, sod, ${ground.closeShare});
 float rootShade = smoothstep(0.045, 0.23, scatter.g);
@@ -103,7 +70,7 @@ verge *= mix(0.77, 1.09, rootShade);
 verge = mix(verge, vec3(0.24, 0.15, 0.072), worn * 0.65);
 verge *= mix(vec3(1.13, 0.82, 0.68), vec3(0.68, 1.10, 0.90), damp);
 diffuseColor.rgb *= verge * (0.85 + 1.04 * soilPatch.g);
-diffuseColor.rgb = canyonSoil(diffuseColor.rgb, vMapUv * ${ground.tileMetres}, soilPatch.g);
+diffuseColor.rgb = openSoil(diffuseColor.rgb, vMapUv * ${ground.tileMetres}, soilPatch.g);
 float lawnTone = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
 float lawnGreen = smoothstep(${ground.lawnGreen.join(', ')}, (diffuseColor.g - diffuseColor.r) / max(diffuseColor.g, 0.001));
 diffuseColor.rgb = mix(diffuseColor.rgb, lawnTone * vec3(${ground.lawn.join(', ')}), lawnGreen * ${ground.lawnShare}) * mix(1.0, ${ground.lawnLift}, lawnGreen);`)
@@ -296,7 +263,7 @@ const GRASS_NOISE = `
 `;
 
 const GRASS_VERT = `
-  ${LATIGO_MASK}
+  ${OPEN_LAND_GLSL}
   #include <common>
   #include <fog_pars_vertex>
   ${GRASS_NOISE}
@@ -356,7 +323,7 @@ const GRASS_VERT = `
     float coverage = smoothstep(0.03, 0.65, hd.g) * mix(0.75, 1.0, tuft);
     float keep = inBounds * step(0.08 + fract(rnd.w * 7.31) * 0.87, coverage);
     float tall = (0.72 + 0.58 * tuft) * (1.0 + 0.75 * hd.b);
-    tall *= 1.0 + ${LATIGO.stem} * latigoMask(world) * smoothstep(${LATIGO.clump.join(', ')}, clump);
+    tall *= 1.0 + ${OPEN_LAND.stem} * wildLand(world) * smoothstep(${OPEN_LAND.stemClump.join(', ')}, clump);
     float s = (0.58 + rnd.w * 0.75) * tall * fade * keep * uBaseScale * mix(0.55, 1.0, smoothstep(0.08, 0.9, hd.g));
     float bladePixels = 0.5 * uViewportHeight * projectionMatrix[1][1] * uWidth * s / max(depth, 0.1);
     s *= smoothstep(${LUSH_GRASS.bladePixels.join(', ')}, bladePixels);
@@ -409,7 +376,7 @@ const GRASS_VERT = `
 `;
 
 const GRASS_FRAG = `
-  ${LATIGO_DRY}
+  ${OPEN_LAND_GLSL}
   #include <common>
   #include <fog_pars_fragment>
   ${BUILDING_SUN_SHADER}
@@ -440,7 +407,7 @@ const GRASS_FRAG = `
     tip *= mix(vec3(0.55, 1.02, 0.68), vec3(1.0), smoothstep(0.3, 6.0, vWorld.y));
     tip = mix(root * ${HILL_TERRAIN.canopy.tipLift}, tip, ${HILL_TERRAIN.canopy.tipShare});
     vec3 albedo = mix(root, tip, smoothstep(0.12, 1.0, h));
-    albedo = canyonSoil(albedo, vRootAt, meadow.g);
+    albedo = openSoil(albedo, vRootAt, meadow.g);
     albedo *= mix(1.0, 0.91, smoothstep(0.0, 0.45, abs(vParams.y - 0.5)));
     albedo *= vParams.w * mix(0.54, 1.04, smoothstep(0.0, 0.66, h));
 
@@ -514,6 +481,8 @@ interface SharedGrassUniforms {
   uViewportHeight: THREE.IUniform<number>;
   uWetness: THREE.IUniform<number>;
   uMeadowColour: THREE.IUniform<THREE.Texture>;
+  uOpenLand: THREE.IUniform<THREE.Texture>;
+  uOpenLandFrame: THREE.IUniform<THREE.Vector4>;
   uCenter: THREE.IUniform<THREE.Vector2>;
   uParkZ: THREE.IUniform<THREE.Vector2>;
   uParkCut: THREE.IUniform<readonly THREE.Vector4[]>;
@@ -618,6 +587,7 @@ function assembleLushGrass(world: World, baked: BakedGrassField): LushGrass {
     uCenter: { value: new THREE.Vector2() },
     uParkZ: { value: new THREE.Vector2(world.trails[0]?.z ?? (baked.minZ - PARK_PATH.reach * 2), world.trails[1]?.z ?? (baked.minZ - PARK_PATH.reach * 2)) },
     ...parkCuts(world.parkGrounds),
+    ...openLandUniforms(world),
     uCar: { value: new THREE.Vector3(0, -100, 0) },
     uSunDir: { value: new THREE.Vector3(0.4, 0.7, -0.35).normalize() },
     uSunColour: { value: new THREE.Color() },

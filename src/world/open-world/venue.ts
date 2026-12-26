@@ -34,6 +34,7 @@ import { buildResidences } from './residences.ts';
 import { buildYardLife } from './yard-life.ts';
 import { buildBeachfront } from './beachfront.ts';
 import { BEACH_SAND, BEACH_SAND_COMMON, SAND_ROUGHNESS_FRAGMENT, TRAMPLED_NORMAL_FRAGMENT, trampledSandUniforms } from './beach-sand.ts';
+import { planOpenBrush } from './open-land.ts';
 import { meadowField, type FieldEdge } from './meadow-field.ts';
 import { buildKelpWrack } from './kelp-wrack.ts';
 import { brushCovered, buildHillBrush, planHillBrush, type BrushShrub } from './hill-brush.ts';
@@ -92,7 +93,7 @@ export function buildGround(world: World): { group: THREE.Group; overlays: reado
   const look = OPEN_WORLD_LOOK;
   const group = new THREE.Group();
   const { minX, maxX } = world.map.bounds;
-  const grassMaterial = meadowMaterial();
+  const grassMaterial = meadowMaterial(world);
   const inland: FieldEdge[] = [];
   const positions: number[] = [], uvs: number[] = [], indices: number[] = [], sandDampness: number[] = [];
   const coast: { x: number; z: number }[] = [];
@@ -270,7 +271,7 @@ function assembleHills(
   hills.castShadow = false;
   hills.layers.set(UNREFLECTED_LAYER);
   const forest = hillTrees(world, spots, townTrees, assets);
-  group.add(hills, forest.group, buildHillBrush(shrubs));
+  group.add(hills, forest.group, buildHillBrush([...shrubs, ...planOpenBrush(world)]));
   if (sandDunes.length) {
     const sandRises = onGround(new THREE.Mesh(mergeGeometries(sandDunes), matteGround(new THREE.MeshPhysicalMaterial({
       ...surfaceMaps('beach_sand', 1.5, 1.5), color: look.sandColour, roughness: 1,

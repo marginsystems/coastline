@@ -10,6 +10,7 @@ import { between, seededRandom, type Random } from '../random.ts';
 import { filteredLeafAlpha } from '../../render/foliage-coverage.ts';
 import { leafMap } from './brush-leaves.ts';
 import { sprayAtlas } from './coastal-sprays.ts';
+import { patchNoise } from './patch-noise.ts';
 import { sectors } from './visibility.ts';
 
 export const HILL_BRUSH = {
@@ -51,18 +52,6 @@ export interface BrushShrub {
 
 const smooth = (low: number, high: number, value: number): number => THREE.MathUtils.smoothstep(value, low, high);
 
-function lattice(i: number, j: number): number {
-  let h = Math.imul(i, 0x27d4eb2d) ^ Math.imul(j, 0x165667b1) ^ HILL_BRUSH.seed;
-  h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
-  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-}
-
-function patchNoise(x: number, z: number): number {
-  const i = Math.floor(x), j = Math.floor(z), u = smooth(0, 1, x - i), v = smooth(0, 1, z - j);
-  return (lattice(i, j) * (1 - u) + lattice(i + 1, j) * u) * (1 - v) + (lattice(i, j + 1) * (1 - u) + lattice(i + 1, j + 1) * u) * v;
-}
-
 export function brushCover(x: number, y: number, z: number, normal: { readonly x: number; readonly y: number; readonly z: number }): number {
   const look = HILL_BRUSH, slope = 1 - normal.y, across = Math.hypot(normal.x, normal.z);
   const north = across > 1e-4 ? -normal.z / across * smooth(...look.aspectSlope, slope) : 0;
@@ -83,7 +72,7 @@ type Plot = Pick<Block, 'minX' | 'maxX' | 'minZ' | 'maxZ'>;
 const touches = (plot: Plot, x: number, z: number, reachX: number, reachZ: number): boolean =>
   x > plot.minX - reachX && x < plot.maxX + reachX && z > plot.minZ - reachZ && z < plot.maxZ + reachZ;
 
-function shrubTint(random: Random): readonly [number, number, number] {
+export function shrubTint(random: Random): readonly [number, number, number] {
   const pick = random(), at = HILL_BRUSH.tintShares.findIndex((share) => pick < share), [r, g, b] = HILL_BRUSH.tints[at] ?? HILL_BRUSH.tints[0];
   const vary = between(random, ...HILL_BRUSH.tintVary);
   return [r * vary, g * vary, b * vary];
