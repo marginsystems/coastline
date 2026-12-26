@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { UNREFLECTED_LAYER } from '../render/reflection.ts';
+import { seaMap } from './sea-map.ts';
 
 export const OCEAN = {
   offshoreColour: 0x164458,
@@ -11,7 +12,40 @@ export const OCEAN = {
   directGlintKnee: 0.54,
   directGlintRolloff: 2.1,
   washRise: 0.085,
-  microHeight: 0.092,
+  layers: [
+    { metres: 83, turn: 0.35, drift: [0.4, 2.3], tilt: 0.3, fade: [2, 7] },
+    { metres: 17, turn: -0.42, drift: [-0.3, 1.1], tilt: 0.42, fade: [0.3, 1.3] },
+    { metres: 4.3, turn: 0.9, drift: [0.22, 0.52], tilt: 0.36, fade: [0.08, 0.4] },
+  ],
+  foamMetres: [6.1, 1.9],
+  foamShare: [0.62, 0.38],
+  foamWarp: 0.9,
+  foamFloor: [0.02, 0.2],
+  foamSoftScale: [0.03, 0.6],
+  foamRoughness: 0.28,
+  foamCalm: 0.45,
+  foamMatte: { sky: 0.72, sun: 0.82 },
+  foamDrift: [[0.12, 0.3], [-0.16, 0.22]],
+  foamSoft: [0.13, 0.7],
+  foamColour: [0.5, 0.6, 0.63],
+  breakerFade: 3.1,
+  breakerLead: 0.93,
+  breakerCover: [0.26, 0.9],
+  breakerPatch: [0.18, 0.72],
+  breakerJitter: 1.3,
+  foamShade: [0.6, 1.12],
+  laceCover: 0.34,
+  laceReach: [5, 24],
+  lacePatch: [0.1, 0.8],
+  edgeCover: 0.8,
+  edgeReach: [-0.42, 2],
+  edgeWobble: 3,
+  whitecap: [0.85, 0.97],
+  whitecapCover: 0.42,
+  whitecapMix: [0.45, 0.55],
+  gust: { metres: 307, turn: 1.1, drift: [1.1, 0.7], reach: [0.42, 0.8] },
+  windLane: [0.86, 1.13],
+  rippleShade: 0.75,
   surfSteps: 32,
   surfPitch: 1.125,
   swellSteps: 28,
@@ -97,24 +131,30 @@ transformed.y += ${OCEAN.washRise} * swash * (1.0 - smoothstep(0.0, 4.5, abs(vOf
 transformed.z -= 0.24 * coast * cos(phase);
 vOceanWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;`;
 
-const PACIFIC_NOISE = `
-vec2 pacificSlope(vec2 p, vec2 drift, float width) {
-  vec2 q = p + drift;
-  vec2 cell = floor(q), local = fract(q);
-  vec4 x = cell.x + vec4(0.0, 1.0, 0.0, 1.0);
-  vec4 y = cell.y + vec4(0.0, 0.0, 1.0, 1.0);
-  vec4 v = fract(x * 0.1031 + y * 0.1197);
-  v *= v + 34.19;
-  v = fract(v * (v + 7.27));
-  vec2 w = local * local * (3.0 - 2.0 * local);
-  vec2 grad = 6.0 * local * (1.0 - local);
-  return grad * vec2(mix(v.y - v.x, v.w - v.z, w.y), mix(v.z - v.x, v.w - v.y, w.x))
-    * (1.0 - smoothstep(0.36, 1.48, width));
-}
-`;
+const glsl = (value: number): string => Number.isInteger(value) ? `${value}.0` : `${value}`;
+const pair = (values: readonly number[]): string => values.map(glsl).join(', ');
+
+const seaAxes = (turn: number): { across: string; along: string } => ({
+  across: `vec2(${pair([Math.cos(turn), Math.sin(turn)])})`,
+  along: `vec2(${pair([-Math.sin(turn), Math.cos(turn)])})`,
+});
+
+type SeaTile = { readonly metres: number; readonly turn: number; readonly drift: readonly number[] };
+
+const seaTile = ({ metres, turn, drift }: SeaTile): string => {
+  const { across, along } = seaAxes(turn);
+  return `texture2D(uSeaMap, (vec2(dot(vOcean, ${across}), dot(vOcean, ${along})) + uOceanTime * vec2(${pair(drift)})) / ${glsl(metres)})`;
+};
+
+const seaLayer = (layer: (typeof OCEAN.layers)[number], name: string): string => {
+  const { across, along } = seaAxes(layer.turn);
+  return `vec4 ${name} = ${seaTile(layer)};
+vec2 ${name}Slope = ${name}.rg * 2.0 - 1.0;
+${name}Slope = ${glsl(layer.tilt)} * (1.0 - smoothstep(${pair(layer.fade)}, oceanScale)) * (${name}Slope.x * ${across} + ${name}Slope.y * ${along});`;
+};
 
 export function oceanSurface(size: number, level: number, centreZ: number, coast: Waterline): THREE.Mesh {
-  const clock = { value: 0 };
+  const clock = { value: 0 }, detail = { value: seaMap() };
   const material = new THREE.MeshPhysicalMaterial({
     color: OCEAN.offshoreColour,
     roughness: OCEAN.waterRoughness,
@@ -124,9 +164,10 @@ export function oceanSurface(size: number, level: number, centreZ: number, coast
     ior: 1.333,
     envMapIntensity: OCEAN.waterEnvIntensity,
   });
-  material.customProgramCacheKey = () => 'coast-open-ocean-pbr';
+  material.customProgramCacheKey = () => 'coast-open-ocean-lace';
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uOceanTime = clock;
+    shader.uniforms.uSeaMap = detail;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
 attribute float aShoreDistance;
@@ -141,7 +182,7 @@ varying vec2 vOcean;
 varying vec3 vOceanWorld;
 varying float vOffshore;
 uniform float uOceanTime;
-${PACIFIC_NOISE}`)
+uniform sampler2D uSeaMap;`)
       .replace('#include <map_fragment>', `#include <map_fragment>
 vec2 pixelSea = fwidth(vOcean);
 float oceanScale = length(pixelSea);
@@ -153,38 +194,40 @@ float phase = vOffshore * 0.46 + uOceanTime * 1.52 + 1.5 * sin(vOcean.x * 0.082 
 float swellB = dot(vOcean, vec2(-0.128, 0.334)) + uOceanTime * 1.84;
 float swellC = dot(vOcean, vec2(0.41, 0.17)) + uOceanTime * 1.04;
 float waveHeight = (sin(phase) * 0.56 + sin(swellB) * 0.24 + sin(swellC) * 0.20) * swellVisible;
-vec2 current = mat2(0.86, -0.51, 0.51, 0.86) * vOcean;
-vec2 fizz = pacificSlope(current * 15.8, uOceanTime * vec2(-2.29, 3.48), oceanScale * 13.0);
-vec2 capillary = pacificSlope(vOcean * vec2(9.8, 6.16), uOceanTime * vec2(0.88, 2.14), oceanScale * 6.80);
-vec2 chop = pacificSlope(vOcean * vec2(0.39, 1.25), vec2(0.12, 0.82) * uOceanTime, oceanScale * 0.89);
-vec2 ruffles = pacificSlope(vOcean.yx * vec2(5.41, 2.77), vec2(1.67, -0.25) * uOceanTime, oceanScale * 4.15).yx;
-vec2 swellTilt = pacificSlope(vOcean * vec2(0.092, 0.218), vec2(0.0, 0.24) * uOceanTime, oceanScale * 0.16);
+${seaLayer(OCEAN.layers[0], 'broad')}
+${seaLayer(OCEAN.layers[1], 'chop')}
+${seaLayer(OCEAN.layers[2], 'ripple')}
+float gust = ${seaTile(OCEAN.gust)}.a;
+vec2 seaSlope = broadSlope + chopSlope + rippleSlope;
+float web = texture2D(uSeaMap, (vOcean + chopSlope * ${glsl(OCEAN.foamWarp)} + uOceanTime * vec2(${pair(OCEAN.foamDrift[0])})) / ${glsl(OCEAN.foamMetres[0])}).b * ${glsl(OCEAN.foamShare[0])}
+  + texture2D(uSeaMap, (vOcean.yx + uOceanTime * vec2(${pair(OCEAN.foamDrift[1])})) / ${glsl(OCEAN.foamMetres[1])}).b * ${glsl(OCEAN.foamShare[1])};
 float shoreBand = 1.0 - smoothstep(11.0, 39.0, vOffshore);
-float bubbles = dot(fizz, vec2(0.41, -0.38)) + dot(capillary, vec2(-0.50, 0.42));
-float windRip = chop.y * 0.20 + ruffles.y * 0.16 + swellTilt.x * 0.18 + bubbles * 0.25;
-float shoal = smoothstep(0.46, 0.89, sin(phase + windRip) + 0.16 * swellTilt.y - 0.20 * sin(swellC));
-float foam = max(shoreBand * shoal, 0.85 * (1.0 - smoothstep(-0.42, 2.0, vOffshore + windRip)));
-foam *= mix(1.0, 0.44, smoothstep(0.21, 0.64, swellTilt.x - 0.45 * chop.y));
-foam *= swellVisible * smoothstep(0.1, 0.82, 0.58 + 0.33 * chop.x + 0.30 * ruffles.x + 0.39 * swellTilt.y + 0.98 * bubbles);
-foam = mix(foam, 0.91, smoothstep(0.64, 1.0, bubbles + 0.29 * ruffles.x) * shoreBand * shoal);
+float cycle = fract((phase + ${glsl(OCEAN.breakerJitter)} * (broad.a - 0.5) - 0.5 * PI) / (2.0 * PI));
+float breaker = max(exp(-${glsl(OCEAN.breakerFade)} * cycle), smoothstep(${glsl(OCEAN.breakerLead)}, 1.0, cycle));
+float cover = shoreBand * breaker * mix(${pair(OCEAN.breakerCover)}, smoothstep(${pair(OCEAN.breakerPatch)}, broad.a));
+cover = max(cover, ${glsl(OCEAN.laceCover)} * (1.0 - smoothstep(${pair(OCEAN.laceReach)}, vOffshore)) * smoothstep(${pair(OCEAN.lacePatch)}, chop.a));
+cover = max(cover, ${glsl(OCEAN.edgeCover)} * (1.0 - smoothstep(${pair(OCEAN.edgeReach)}, vOffshore + ${glsl(OCEAN.edgeWobble)} * chopSlope.y)));
+cover = max(cover, ${glsl(OCEAN.whitecapCover)} * smoothstep(${pair(OCEAN.whitecap)}, dot(vec2(broad.a, chop.a), vec2(${pair(OCEAN.whitecapMix)}))) * smoothstep(${pair(OCEAN.gust.reach)}, gust) * (1.0 - shoreBand));
+float soft = mix(${pair(OCEAN.foamSoft)}, smoothstep(${pair(OCEAN.foamSoftScale)}, oceanScale));
+float foam = smoothstep(1.0 - cover - soft, 1.0 - cover + soft, web) * smoothstep(${pair(OCEAN.foamFloor)}, cover) * swellVisible;
+float windRip = ${glsl(OCEAN.rippleShade)} * seaSlope.y;
 vec3 depthTint = mix(vec3(0.026, 0.155, 0.172), vec3(0.008, 0.043, 0.092), smoothstep(2.0, 90.0, vOffshore));
-vec3 waveTint = depthTint * max(0.34, 0.90 + 0.46 * waveHeight + windRip + 0.23 * bubbles);
+vec3 waveTint = depthTint * max(0.34, 0.90 + 0.46 * waveHeight + windRip) * mix(${pair(OCEAN.windLane)}, 0.5 * (broad.a + gust));
 waveTint += vec3(0.015, 0.088, 0.062) * smoothstep(0.10, 0.84, waveHeight) * shoreBand;
-diffuseColor.rgb = mix(waveTint, vec3(0.52, 0.65, 0.68), foam);`)
+diffuseColor.rgb = mix(waveTint, vec3(${pair(OCEAN.foamColour)}) * mix(${pair(OCEAN.foamShade)}, web), foam);`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-roughnessFactor = mix(${OCEAN.distantRoughness}, roughnessFactor * mix(0.85, 1.25, smoothstep(-0.4, 0.7, waveHeight)), swellVisible) + 0.28 * foam;`)
+roughnessFactor = mix(${OCEAN.distantRoughness}, roughnessFactor * mix(0.85, 1.25, smoothstep(-0.4, 0.7, waveHeight)), swellVisible) + ${glsl(OCEAN.foamRoughness)} * foam;`)
       .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
 float oceanSpecular = mix(${OCEAN.waterSpecular}, 1.0, swellVisible);
 material.specularColor *= oceanSpecular;
 material.specularF90 = mix(oceanSpecular, 1.0, metalnessFactor);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 vec2 wave = vec2(0.024, 0.105) * cos(phase) + vec2(-0.040, 0.059) * cos(swellB) + vec2(0.04, 0.03) * cos(swellC);
-wave = -wave * swellVisible + chop * 0.13 + ruffles * 0.082 + swellTilt * 0.148;
-wave += (capillary + fizz * 0.72) * ${OCEAN.microHeight};
+wave = -wave * swellVisible - seaSlope * (1.0 - ${glsl(OCEAN.foamCalm)} * foam);
 normal = normalize(normal + (viewMatrix * vec4(wave.x, 0.0, wave.y, 0.0)).xyz);`)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
-reflectedLight.indirectSpecular *= mix(0.66, 0.25, oceanFresnel) * (1.0 - 0.72 * foam) * vec3(0.56, 0.83, 1.0);
-reflectedLight.directSpecular *= 1.0 - 0.82 * foam;
+reflectedLight.indirectSpecular *= mix(0.66, 0.25, oceanFresnel) * (1.0 - ${glsl(OCEAN.foamMatte.sky)} * foam) * vec3(0.56, 0.83, 1.0);
+reflectedLight.directSpecular *= 1.0 - ${glsl(OCEAN.foamMatte.sun)} * foam;
 float sparkle = smoothstep(0.05, 0.51, abs(wave.y) + abs(wave.x));
 reflectedLight.directSpecular *= 0.68 - 0.48 * sparkle;
 vec3 glint = reflectedLight.directSpecular;
