@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import * as THREE from 'three';
 import { MALIBU } from '../../sim/world/malibu.ts';
 import { shoreAt } from '../../sim/world/world.ts';
-import { OCEAN, swellMesh } from './ocean.ts';
+import { OCEAN, oceanSurface, swellMesh } from './ocean.ts';
 
 test('the moving surf uses the sand vertices, with consistent winding to the horizon', () => {
   const coast = [];
@@ -34,4 +35,17 @@ test('the moving surf uses the sand vertices, with consistent winding to the hor
   }
   assert.ok(OCEAN.waveHeight * 1.11 + OCEAN.windHeight < OCEAN.padding);
   mesh.dispose();
+});
+
+test('ripples change what the sea reflects, never how brightly its body is lit', () => {
+  const surface = oceanSurface(900, 0, 300, [{ x: -60, z: 0 }, { x: 60, z: 0 }]), material = surface.material;
+  assert.ok(material instanceof THREE.MeshPhysicalMaterial);
+  const { vertexShader, fragmentShader } = THREE.ShaderLib.physical, uniforms: Record<string, THREE.IUniform> = {}, shader = { uniforms, vertexShader, fragmentShader };
+  material.onBeforeCompile(shader as unknown as THREE.WebGLProgramParametersWithUniforms, {} as THREE.WebGLRenderer);
+  const water = shader.fragmentShader;
+  assert.ok(water.includes('reflectedLight.directDiffuse += saturate(dot(seaLevelUp, directLight.direction))'));
+  assert.ok(!water.includes('reflectedLight.directDiffuse += irradiance'));
+  assert.ok(water.indexOf('vec3 seaLevelUp;') < water.indexOf('dot(seaLevelUp'));
+  assert.ok(water.includes('dot(seaSlope, oceanViewDir.xz)'));
+  surface.geometry.dispose();
 });
