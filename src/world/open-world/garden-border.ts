@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { World } from '../../../sim/world/world.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { receiveBuildingSun } from '../../render/building-sun.ts';
-import { filteredLeafAlpha } from '../../render/foliage-coverage.ts';
+import { leafLitFragment } from '../../render/leaf-light.ts';
 import { seededRandom } from '../random.ts';
 import { gardenPath, hasCourt, pathOffset } from './garden-path.ts';
 import { grassHeads } from './garden-grasses.ts';
@@ -104,8 +104,7 @@ export function plantedBorder(world: World) {
           transformed.xz += position.y * position.y * vec2(1.0,0.31) * ${BED.lean} * gust;
           transformed.y *= smoothstep(0.68,1.93,d);
           transformed *= 1.0 - smoothstep(${BED.fade}.0,${BED.max}.0,d);`);
-    shader.fragmentShader = filteredLeafAlpha(shader.fragmentShader)
-      .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal *= faceDirection;');
+    shader.fragmentShader = leafLitFragment(shader.fragmentShader);
   };
   receiveBuildingSun(mesh);
   mesh.computeBoundingSphere();

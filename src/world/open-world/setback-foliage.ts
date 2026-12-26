@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { HouseLot } from '../../../sim/world/neighborhoods.ts';
 import { blocksNear, type World, type Block } from '../../../sim/world/world.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
-import { filteredLeafAlpha } from '../../render/foliage-coverage.ts';
+import { leafLitFragment } from '../../render/leaf-light.ts';
 import { receiveBuildingSun } from '../../render/building-sun.ts';
 import { wallBed, WALL_REACH } from './wall-bed.ts';
 import { canyonBeds, inlandBeds, northBeds } from './canyon-beds.ts';
@@ -51,9 +51,7 @@ export function setbackFoliage(world: World, palms: readonly Crown[] = []) {
       .replace('#include <common>', '#include <common>\nuniform float bedClock;\nuniform vec2 bedFocus;\nattribute float shrubType;')
       .replace('#include <uv_vertex>', '#include <uv_vertex>\n#ifdef USE_MAP\n vMapUv.x += shrubType * 0.25;\n#endif')
       .replace('#include <begin_vertex>', MOVE);
-    shader.fragmentShader = filteredLeafAlpha(shader.fragmentShader)
-      .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
-        normal *= faceDirection;`);
+    shader.fragmentShader = leafLitFragment(shader.fragmentShader);
   };
   const mesh = new THREE.InstancedMesh(geometry, material, SHRUBS.budget);
   mesh.name = SHRUBS.name;

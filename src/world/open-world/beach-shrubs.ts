@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { filteredLeafAlpha, leafDepthMaterial } from '../../render/foliage-coverage.ts';
+import { leafDepthMaterial } from '../../render/foliage-coverage.ts';
+import { leafLitFragment } from '../../render/leaf-light.ts';
 import { sprayAtlas } from './coastal-sprays.ts';
 import { coastalCrown } from './setback-planting.ts';
 
@@ -25,8 +26,7 @@ export function beachShrubMaterials(): { readonly leaf: THREE.MeshStandardMateri
   });
   leaf.customProgramCacheKey = () => 'beach-shrub';
   leaf.onBeforeCompile = (shader) => {
-    shader.fragmentShader = filteredLeafAlpha(shader.fragmentShader)
-      .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal *= faceDirection;');
+    shader.fragmentShader = leafLitFragment(shader.fragmentShader);
   };
   return { leaf, shadow: leafDepthMaterial(leaf) };
 }
