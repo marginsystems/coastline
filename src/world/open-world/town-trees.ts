@@ -35,6 +35,8 @@ export const STREET_TREES = {
   swayAmplitude: 0.022,
   swayBounds: 0.04,
   shade: [0.88, 1.12],
+  woodFull: 55,
+  woodGrowth: 0.0008,
   seed: 193,
 } as const;
 
@@ -129,6 +131,28 @@ transformed.x += treeBreeze * ${STREET_TREES.swayAmplitude.toFixed(4)} * treeCro
 transformed.z += cos(uTreeTime * 1.42 + treePhase + transformed.y * 4.0) * ${(STREET_TREES.swayAmplitude * 0.72).toFixed(4)} * treeCrownMask;
 `;
 
+function thickenWood<T extends THREE.Material>(material: T, eye: THREE.IUniform<THREE.Vector2>, key: string): T {
+  material.customProgramCacheKey = () => key;
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uWoodEye = eye;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform vec2 uWoodEye;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+#ifdef USE_INSTANCING
+  float woodAway = distance(uWoodEye, instanceMatrix[3].xz);
+  transformed += normal * max(woodAway - ${STREET_TREES.woodFull.toFixed(1)}, 0.0) * ${STREET_TREES.woodGrowth} / vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
+#endif`);
+  };
+  return material;
+}
+
+export function woodMaterials(source: THREE.MeshStandardMaterial, eye: THREE.IUniform<THREE.Vector2>) {
+  return {
+    surface: thickenWood(source.clone(), eye, 'town-tree-wood'),
+    shadow: thickenWood(new THREE.MeshDepthMaterial({ depthPacking: THREE.BasicDepthPacking, side: source.side }), eye, 'town-tree-wood-shadow'),
+  } as const;
+}
+
 function leafMaterial(source: THREE.MeshStandardMaterial, wrap: THREE.IUniform<number>, time: THREE.IUniform<number>): THREE.MeshStandardMaterial {
   const material = source.clone();
   material.color.multiplyScalar(STREET_TREES.leafAlbedoGain);
@@ -194,6 +218,7 @@ export function buildTownTrees(spots: readonly TreeSpot[], assets: TownTreeAsset
   const fade = createLodFade(STREET_TREES.fadeWidth, 0);
   const wrap: THREE.IUniform<number> = { value: STREET_TREES.leafWrapDay };
   const time: THREE.IUniform<number> = { value: 0 };
+  const eye: THREE.IUniform<THREE.Vector2> = { value: new THREE.Vector2() };
   const random = seededRandom(STREET_TREES.seed);
   const axis = new THREE.Vector3(0, 1, 0);
   const batches = assets.map((asset, index) => {
@@ -212,7 +237,8 @@ export function buildTownTrees(spots: readonly TreeSpot[], assets: TownTreeAsset
     const meshes = PARTS.map((name) => {
       const source = asset.parts[name];
       const side: LodSide | null = name === 'CrownNear' ? 'near' : name === 'CrownFar' ? 'far' : null;
-      const material = side ? leafMaterial(source.material, wrap, time) : source.material;
+      const wood = side ? null : woodMaterials(source.material, eye);
+      const material = wood?.surface ?? leafMaterial(source.material, wrap, time);
       const mesh = new THREE.InstancedMesh(source.geometry, material, placements.length);
       mesh.name = `Malibu tree ${index} ${name}`;
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -221,6 +247,7 @@ export function buildTownTrees(spots: readonly TreeSpot[], assets: TownTreeAsset
       if (mesh.castShadow) limitCanopyShadows(mesh, 'tree');
       else rigidFixture(swaysWithin(mesh, STREET_TREES.swayBounds));
       mesh.receiveShadow = true;
+      if (wood && mesh.castShadow) mesh.customDepthMaterial = wood.shadow;
       if (name === 'Branches') mesh.layers.set(UNREFLECTED_LAYER);
       if (side) {
         fade.apply(material, side);
@@ -242,6 +269,7 @@ export function buildTownTrees(spots: readonly TreeSpot[], assets: TownTreeAsset
     update(x: number, z: number, detail: number, day: number, reach: number = STREET_TREES.maxDrawDistance, seconds: number = 0): void {
       wrap.value = lerp(STREET_TREES.leafWrapNight, STREET_TREES.leafWrapDay, day);
       time.value = seconds;
+      eye.value.set(x, z);
       fade.follow(x, z);
       fade.setEnds(detail > 0 ? detail * STREET_TREES.detailShare : 0);
       const { low, high } = fade.extent;

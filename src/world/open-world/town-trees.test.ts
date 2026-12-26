@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
 import { sentFrom, TOWN_VIEWS } from '../../../test/camera-views.ts';
-import { STREET_TREES, buildTownTrees } from './town-trees.ts';
+import { STREET_TREES, buildTownTrees, woodMaterials } from './town-trees.ts';
 
 const part = () => ({ geometry: new THREE.PlaneGeometry(1, 1), material: new THREE.MeshStandardMaterial({ map: new THREE.Texture() }) });
 const asset = () => ({ parts: { Bark: part(), Branches: part(), CrownNear: part(), CrownFar: part() } });
@@ -36,4 +36,25 @@ test('branches and far crowns behind the camera are left out, with room for the 
   const { before, after } = sentFrom(TOWN_VIEWS.downtown, quiet, STREET_TREES.swayBounds);
   assert.ok(after > 0 && after < before * 0.6, `${before} triangles became ${after}`);
   assert.ok(STREET_TREES.swayAmplitude * Math.hypot(1, 0.72) < STREET_TREES.swayBounds);
+});
+
+test('trunks and their shadows thicken with distance so a far crown never hangs in the air', () => {
+  const eye = { value: new THREE.Vector2(3, 4) }, { surface, shadow } = woodMaterials(new THREE.MeshStandardMaterial(), eye);
+  const grown = [[surface, THREE.ShaderLib.physical], [shadow, THREE.ShaderLib.depth]] as const;
+  const growth = grown.map(([material, { vertexShader, fragmentShader }]) => {
+    const shader = { uniforms: {}, vertexShader, fragmentShader };
+    Reflect.apply(material.onBeforeCompile, material, [shader, null]);
+    assert.deepEqual(shader.uniforms, { uWoodEye: eye });
+    const start = shader.vertexShader.indexOf('float woodAway'), placed = shader.vertexShader.indexOf('#include <project_vertex>');
+    assert.ok(start > 0 && start < placed);
+    return shader.vertexShader.slice(start, shader.vertexShader.indexOf('#endif', start));
+  });
+  assert.equal(growth[0], growth[1]);
+  const pixel = 2 * Math.tan(THREE.MathUtils.degToRad(30)) / 1080;
+  const width = 2 * (STREET_TREES.maxDrawDistance - STREET_TREES.woodFull) * STREET_TREES.woodGrowth;
+  assert.ok(width / (STREET_TREES.maxDrawDistance * pixel) > 1);
+  const trees = buildTownTrees([{ x: 0, y: 0, z: 0, size: 5, kind: 'broadleaf' }], [asset(), asset()]);
+  for (const mesh of trees.group.children) if (mesh instanceof THREE.InstancedMesh && mesh.name.includes('Bark')) {
+    assert.equal(mesh.customDepthMaterial?.customProgramCacheKey(), shadow.customProgramCacheKey());
+  }
 });
