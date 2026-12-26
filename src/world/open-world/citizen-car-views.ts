@@ -37,7 +37,7 @@ export function listHomeCars(world: World, sim: CitizenSim): HomeCar[] {
   return world.houseLots.flatMap((lot, lotIndex) => {
     const citizenId = sim.registry.homePrimaryByLot.get(lotIndex);
     const owner = citizenId === undefined ? undefined : sim.registry.citizens[citizenId];
-    if (!owner) return [];
+    if (!owner || !lot.berth) return [];
     const { homeDrive: { x, z, yaw }, paint } = owner;
     return [{ citizenId: owner.id, lotIndex, hasDriveway: lot.car !== null, x, z, yaw, paint }];
   });

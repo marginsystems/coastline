@@ -48,6 +48,22 @@ test('parked cars stand on their drive, clear of the house', () => {
   }
 });
 
+test('every home has a drive, and a car pulled up on it leaves the sidewalk free', () => {
+  const { halfLength } = VEHICLES.sedan;
+  for (const { style, drive, berth, solids } of lots) {
+    assert.ok(drive, style);
+    if (!berth) continue;
+    assert.ok(onHousePaving(lots, berth.x, berth.z));
+    const dx = Math.sin(berth.yaw) * halfLength, dz = Math.cos(berth.yaw) * halfLength;
+    for (const end of [-1, 1]) {
+      const x: number = berth.x + dx * end, z: number = berth.z + dz * end;
+      assert.equal(onAnyRoad(world.index, x, z, NEIGHBORHOOD.sidewalk - ROADS.kerbWidth), null, `${style} at ${x.toFixed(1)}, ${z.toFixed(1)}`);
+      assert.ok(!solids.some(({ bounds }) => x > bounds.minX && x < bounds.maxX && z > bounds.minZ && z < bounds.maxZ));
+    }
+  }
+  assert.ok(lots.filter(({ berth }) => berth).length > lots.length * 0.9);
+});
+
 test('a lot is found from inside its yard and not from the sea', () => {
   const lot = lots[0];
   assert.ok(lot);
@@ -84,9 +100,9 @@ test('solid hedges, porch posts and chimneys leave every drive, parked car and f
       solids++;
       const covers = (x: number, z: number, yaw: number, width: number, length: number): boolean => Boolean(
         obbOverlap(x, z, yaw, width, length, (minX + maxX) / 2, (minZ + maxZ) / 2, 0, (maxX - minX) / 2, (maxZ - minZ) / 2));
-      for (const { drive, car, path } of near) {
+      for (const { drive, berth, path } of near) {
         assert.ok(!drive || !covers(drive.x, drive.z, drive.yaw, drive.width / 2, drive.length / 2), `drive at ${drive?.x},${drive?.z}`);
-        assert.ok(!car || !covers(car.x, car.z, car.yaw, halfWidth, halfLength), `car at ${car?.x},${car?.z}`);
+        assert.ok(!berth || !covers(berth.x, berth.z, berth.yaw, halfWidth, halfLength), `car at ${berth?.x},${berth?.z}`);
         assert.ok(!covers(path.x, path.z, path.yaw, 0.45, path.length / 2), `path at ${path.x},${path.z}`);
       }
     }

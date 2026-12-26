@@ -11,11 +11,13 @@ import {
   type StrollLoop,
 } from './citizen-parking.ts';
 import {
+  atHomeSchedule,
   evaluateCitizenState,
   pickCitizenSchedule,
   placeLunchSpot,
   type CitizenSchedule,
   type LunchAnchor,
+  worksFromHome,
 } from './citizen-schedule.ts';
 import {
   buildDoorExitPoint,
@@ -353,7 +355,7 @@ export function sampleRoutePose(
 }
 
 function drivePadForLot(lot: HouseLot): GardenPad {
-  if (lot.car) return lot.car;
+  if (lot.berth) return lot.berth;
   if (lot.drive) return lot.drive;
   const forwardX = M.sin(lot.yaw);
   const forwardZ = M.cos(lot.yaw);
@@ -521,7 +523,7 @@ export function buildCitizenWorld(world: World, seed: number = CITIZENS.seed): C
     const weekendDurationMin = weekendRoute
       ? Math.max(CITIZENS.minCommuteMinutes, Math.round((Math.min(weekendRoute.totalMetres, leisureReturn?.totalMetres ?? Infinity) / CITIZENS.cruiseSpeedMs) * 10) / 10)
       : 0;
-    const schedule = pickCitizenSchedule(
+    const routine = pickCitizenSchedule(
       rng,
       commuteDurationMin,
       weekendDurationMin,
@@ -529,12 +531,13 @@ export function buildCitizenWorld(world: World, seed: number = CITIZENS.seed): C
       lunch.lunchDistanceMetres,
       !work.fixedStaff,
     );
+    const personSeed = (seed + id * 7919) >>> 0, schedule = !work.fixedStaff && worksFromHome(personSeed) ? atHomeSchedule(routine) : routine;
 
     const paint = CITIZENS.paints[Math.floor(lot.tone * 997) % CITIZENS.paints.length] ?? 0xe9e8e3;
     const profile: CitizenProfile = {
       id,
       name: `${first} ${last}`,
-      seed: (seed + id * 7919) >>> 0,
+      seed: personSeed,
       paint,
       homeLotIndex: lotIndex,
       isPrimaryHomeDriver: true,
@@ -607,7 +610,7 @@ export function buildCitizenWorld(world: World, seed: number = CITIZENS.seed): C
       registerRouteTransit(weekendTransit, route, schedule.departMin, commuteDurationMin, 1, id);
       registerRouteTransit(weekendTransit, homeRoute, schedule.workEndMin, commuteDurationMin, -1, id);
     }
-    if (weekendRoute && leisureReturn) {
+    if (weekendRoute && leisureReturn && schedule.hasWeekendTrip) {
       if (offWeekend) {
         registerRouteTransit(weekendTransit, weekendRoute, schedule.weekendDepartMin, weekendDurationMin, 1, id);
         registerRouteTransit(weekendTransit, leisureReturn, schedule.weekendReturnMin, weekendDurationMin, -1, id);

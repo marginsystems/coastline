@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildCitizenWorld, evaluateCitizen } from './citizens.ts';
-import { isIndoorPhase, pickCitizenSchedule, resolveClearPoint } from './citizen-schedule.ts';
+import { buildCitizenWorld, evaluateCitizen, isHomeLotCarParked } from './citizens.ts';
+import { CITIZEN_SCHEDULE, isIndoorPhase, pickCitizenSchedule, resolveClearPoint } from './citizen-schedule.ts';
 import { createRng } from '../rng.ts';
 import { MALIBU } from './malibu.ts';
 import { buildWorld, pushOutOfBlocks } from './world.ts';
@@ -81,5 +81,28 @@ test('a longer commute never changes how many random draws a schedule uses', () 
     const long = pickCitizenSchedule(far, 400, 400, true, 120);
     assert.equal(short.departMin, long.departMin);
     assert.equal(near.next(), far.next(), `seed ${seed} drew a different count`);
+  }
+});
+
+test('people who work from home leave the car in the drive all week, hospital staff always go in', () => {
+  const residents = registry.citizens.slice(0, registry.residents), home = residents.filter(({ schedule }) => schedule.offDayMask === 0x7f);
+  assert.ok(Math.abs(home.length / residents.length - CITIZEN_SCHEDULE.homeWorkerShare) < 0.05, `${home.length} of ${residents.length}`);
+  const staff = residents.filter(({ workRole }) => workRole !== 'street');
+  assert.ok(staff.length > 0);
+  assert.ok(staff.every((person) => !home.includes(person)));
+  for (const { id, homeLotIndex } of home) for (let hour = 0; hour < 7 * 24; hour += 3) {
+    assert.ok(isHomeLotCarParked(registry, homeLotIndex, hour * 60), `resident ${id} at hour ${hour}`);
+    const now = evaluateCitizen(registry, id, hour * 60);
+    assert.ok(now.indoor);
+    if (now.phase === 'at-home') assert.equal(now.activityLabel, 'Working from home');
+  }
+});
+
+test('a quarter of the driveways or more hold a car at any hour of a weekday', () => {
+  const lots = [...registry.homePrimaryByLot.keys()].filter((lot) => world.houseLots[lot]?.berth);
+  assert.ok(lots.length > 800);
+  for (let hour = 0; hour < 24; hour++) {
+    const parked = lots.filter((lot) => isHomeLotCarParked(registry, lot, hour * 60)).length;
+    assert.ok(parked > lots.length * 0.25, `${parked} of ${lots.length} at ${hour}:00`);
   }
 });

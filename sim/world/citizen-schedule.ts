@@ -1,6 +1,6 @@
 import { M } from '../dmath.ts';
 import { clamp, lerp } from '../math.ts';
-import type { Rng } from '../rng.ts';
+import { mulberry32, type Rng } from '../rng.ts';
 import {
   createBaselineMood,
   moodBehaviorOf,
@@ -21,6 +21,8 @@ export const CITIZEN_SCHEDULE = {
   lunchBreakShare: 0.88,
   eveningTripShare: 0.55,
   weekdayOffShare: 0.32,
+  homeWorkerShare: 0.3,
+  homeWorkerSalt: 0x6b43a9b5,
   lunchMinMetres: 18,
   lunchMaxMetres: 38,
   lunchSpotSearchMetres: 44,
@@ -79,6 +81,7 @@ const ROTATING_OFF_MASKS = [
 ] as const;
 
 const WEEKEND_OFF_MASK = (1 << 5) | (1 << 6);
+const EVERY_DAY_MASK = (1 << 7) - 1;
 
 export function isIndoorPhase(phase: CitizenPhaseKind): boolean {
   return phase === 'sleeping' || phase === 'at-home' || phase === 'at-work';
@@ -201,6 +204,14 @@ export function pickCitizenSchedule(
     weekendReturnMin,
     hasWeekendTrip,
   };
+}
+
+export function worksFromHome(seed: number): boolean {
+  return mulberry32(seed ^ CITIZEN_SCHEDULE.homeWorkerSalt)() < CITIZEN_SCHEDULE.homeWorkerShare;
+}
+
+export function atHomeSchedule(schedule: CitizenSchedule): CitizenSchedule {
+  return { ...schedule, offDayMask: EVERY_DAY_MASK, hasWeekendTrip: false, hasEveningTrip: false };
 }
 
 export function placeLunchSpot(
@@ -646,7 +657,7 @@ export function evaluateCitizenState(
         doorId: null, progress: 0, activityLabel: 'Stranded (car wrecked)',
       };
     }
-    return homeState('at-home', !carUsable ? 'Home (car in repair)' : 'Relaxing at home (day off)');
+    return homeState('at-home', !carUsable ? 'Home (car in repair)' : sch.offDayMask === EVERY_DAY_MASK ? 'Working from home' : 'Relaxing at home (day off)');
   }
 
   const dayOffTrip = evaluateLeisureTrip(

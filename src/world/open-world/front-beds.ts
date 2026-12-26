@@ -19,7 +19,7 @@ export const FRONT_BEDS: Record<HouseStyle, readonly FrontBed[]> = {
   ranch: [{ u0: -10.8, u1: -6.8, face: 0.14, sill: 0.9 }, { u0: -6.5, u1: -2.1, face: 1.9, sill: 0.8 }, { u0: 1.35, u1: 4.2, face: 0.14, sill: 0.9 }],
   duplex: [{ u0: -7.4, u1: -0.6, face: 0, sill: 0.62 }],
   colonial: [{ u0: -8, u1: -4, face: 0, sill: 0.82 }, { u0: -1.2, u1: 2.9, face: 0, sill: 0.82 }],
-  apartments: [{ u0: -11.8, u1: -5.5, face: 0, sill: 0.95 }, { u0: 5.5, u1: 11.8, face: 0, sill: 0.95 }],
+  apartments: [{ u0: -11.8, u1: -5.5, face: 0, sill: 0.95 }, { u0: 9.8, u1: 11.8, face: 0, sill: 0.95 }],
 };
 
 export function frontBeds(lot: HouseLot): { readonly bounds: Bounds; readonly sill: number }[] {

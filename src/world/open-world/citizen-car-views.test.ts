@@ -6,7 +6,7 @@ import { MALIBU } from '../../../sim/world/malibu.ts';
 import { buildWorld } from '../../../sim/world/world.ts';
 import { buildCitizenActivity, CITIZEN_VIEW } from './citizen-activity.ts';
 import { drivewayColliderId } from './citizen-activity-queries.ts';
-import type { CitizenCarView } from './citizen-car-views.ts';
+import { listHomeCars, type CitizenCarView } from './citizen-car-views.ts';
 
 const world = buildWorld(MALIBU);
 function minuteOfPhase(sim: CitizenSim, id: number, phase: CitizenPhaseKind, from: number): number {
@@ -18,7 +18,7 @@ for (const hasDriveway of [true, false]) {
   test(`a car that comes home to a house ${hasDriveway ? 'with' : 'without'} a driveway car never leaves the view and ends up parked and solid`, () => {
     const activity = buildCitizenActivity(world, async () => undefined);
     const { sim } = activity;
-    const owner = sim.registry.citizens.find((c) => c.id >= 3 && isWorkDay(c.schedule, 0) && (world.houseLots[c.homeLotIndex]?.car !== null) === hasDriveway);
+    const owner = sim.registry.citizens.find((c) => c.id >= 3 && isWorkDay(c.schedule, 0) && world.houseLots[c.homeLotIndex]?.berth && (world.houseLots[c.homeLotIndex]?.car !== null) === hasDriveway);
     assert.ok(owner);
     const { homeDrive: home } = owner, start = minuteOfPhase(sim, owner.id, 'pulling-in', owner.schedule.workEndMin);
     let arrived = 0, seen = false;
@@ -46,7 +46,7 @@ for (const [place, metres] of [['home', 60], ['work', 60], ['work', 6]] as const
   test(`a car parked at ${place} ${metres} m from the player drives off from its own space`, () => {
     const activity = buildCitizenActivity(world, async () => undefined);
     const { sim } = activity;
-    const owner = sim.registry.citizens.find((c) => c.id >= 3 && isWorkDay(c.schedule, 0) && c.workPark.id >= 0);
+    const owner = sim.registry.citizens.find((c) => c.id >= 3 && isWorkDay(c.schedule, 0) && c.workPark.id >= 0 && world.houseLots[c.homeLotIndex]?.berth);
     assert.ok(owner);
     const space = place === 'home' ? owner.homeDrive : owner.workPark;
     const leaves = minuteOfPhase(sim, owner.id, place === 'home' ? 'backing-out' : 'leaving-work-parking', place === 'home' ? owner.schedule.departMin - 5 : owner.schedule.workEndMin - 5);
@@ -82,4 +82,12 @@ test('parked cars reach as far as moving ones, and none is left out however many
   const cars = activity.carsNear(parked.workPark.x, parked.workPark.z);
   assert.ok(cars.length > CITIZEN_VIEW.capacity && cars.some((car) => car.citizenId === parked.id), 'the parked car next to the player is offered to the drawing code, which keeps the nearest');
   activity.dispose();
+});
+
+test('a drive too short for a car keeps it in the garage instead of across the sidewalk', () => {
+  const { sim } = buildCitizenActivity(world, async () => undefined), shown = new Set(listHomeCars(world, sim).map(({ lotIndex }) => lotIndex));
+  const short = world.houseLots.flatMap(({ berth }, i) => berth ? [] : [i]);
+  assert.ok(short.length > 0 && short.length < 60);
+  assert.ok(short.every((lot) => !shown.has(lot)));
+  assert.equal(shown.size, world.houseLots.length - short.length);
 });

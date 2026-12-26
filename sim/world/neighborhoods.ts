@@ -18,6 +18,8 @@ export const NEIGHBORHOOD = {
   carShare: 0.46,
   carRoom: 5.6,
   carSize: [1.84, 1.45, 4.9],
+  carGap: 0.35,
+  flatsBay: 7,
   palmSpacing: 25,
   palmSetback: 1.1,
   palmPadClearance: 3.4,
@@ -156,6 +158,7 @@ export interface HouseLot {
   readonly yard: Bounds;
   readonly lawn: readonly Point[];
   readonly car: GardenPad | null;
+  readonly berth: GardenPad | null;
   readonly drive: GardenPad | null;
   readonly path: GardenPad;
   readonly hedges: readonly GardenStrip[];
@@ -289,8 +292,10 @@ export function planHouseLots(index: RoadIndex, seeded: (seed: number) => () => 
         }));
         const fittings = plan.fittings.map(({ u0, u1, back: rear, front: face, height }) => ({ ...plot.box(Math.min(u(u0), u(u1)), Math.max(u(u0), u(u1)), deepAt(face), deepAt(rear)), height }));
         const garage = plan.masses.find(({ part }) => part === 'garage');
-        const bay = garage ? u((garage.u0 + garage.u1) / 2) : 0, gateway = garage ? verge(bay) : kerb, run = garage ? deepAt(garage.front) - gateway : 0;
-        const walk = verge(u(plan.door)), stroll = deepAt(plan.entry) - walk, parked = random() < look.carShare && run > look.carRoom, nose = random() < 0.8 ? 0 : Math.PI;
+        const paved = garage !== undefined || style === 'apartments', bay = garage ? u((garage.u0 + garage.u1) / 2) : u(look.flatsBay);
+        const face = deepAt(garage?.front ?? 0), gateway = paved ? verge(bay) : kerb, run = paved ? face - gateway : 0;
+        const walk = verge(u(plan.door)), stroll = deepAt(plan.entry) - walk, wanted = random() < look.carShare, nose = random() < 0.8 ? 0 : Math.PI;
+        const berth = run > look.carRoom ? { ...plot.pad(bay, face - look.carGap - look.carSize[2] / 2, look.carSize[0], look.carSize[2]), yaw: plot.yaw + Math.PI + nose } : null;
         const left = verge(-step / 2), right = verge(step / 2), corner = (value: number, depth: number): Point => { const { x, z } = plot.pad(value, depth, 0, 0); return [x, z]; };
         const edge = -wing * (step / 2 - 0.3), t = look.hedgeThickness / 2, w = look.wallThickness / 2;
         const gate = u(plan.door) - wing * 1.6;
@@ -298,8 +303,8 @@ export function planHouseLots(index: RoadIndex, seeded: (seed: number) => () => 
         lots.push({
           style, x: origin.x, z: origin.z, yaw: plot.yaw, mirrored, scale, tone, solids, fittings,
           garden, yard: plot.box(-step / 2, step / 2, Math.min(left, right), end), lawn: [corner(-step / 2, left), corner(step / 2, right), corner(step / 2, end), corner(-step / 2, end)],
-          car: parked ? { ...plot.pad(bay, gateway + run / 2 + 0.1, look.carSize[0], look.carSize[2]), yaw: plot.yaw + Math.PI + nose } : null,
-          drive: garage ? plot.pad(bay, gateway + run / 2, look.driveWidth, run) : null,
+          car: wanted ? berth : null, berth,
+          drive: paved ? plot.pad(bay, gateway + run / 2, look.driveWidth, run) : null,
           path: plot.pad(u(plan.door), walk + stroll / 2, look.pathWidth, stroll),
           hedges: hedged ? [
             { ...plot.box(edge - t, edge + t, Math.max(left, right) + 0.5, front + 0.5), height: hedge },
