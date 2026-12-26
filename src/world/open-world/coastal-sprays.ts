@@ -115,7 +115,10 @@ function spray(c: Ctx, type: number, rand: Random) {
   c.restore();
 }
 
-export function sprayAtlas() {
+let made: THREE.CanvasTexture | undefined;
+
+export function sprayAtlas(): THREE.CanvasTexture | null {
+  if (made) return made;
   if (typeof document === 'undefined') return null;
   const sheet = document.createElement('canvas');
   sheet.width = SPRAY.width * 4;
@@ -129,7 +132,7 @@ export function sprayAtlas() {
     spray(c, i % 4, random);
     c.restore();
   }
-  const texture = new THREE.CanvasTexture(sheet);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
+  made = new THREE.CanvasTexture(sheet);
+  made.colorSpace = THREE.SRGBColorSpace;
+  return made;
 }

@@ -38,25 +38,7 @@ export const HILL_TERRAIN = {
     flat: [0.6, 3],
     share: 0.95,
   },
-  chaparral: {
-    patchMetres: 64,
-    detailMetres: 17,
-    edge: [0.40, 0.70],
-    northBias: 0.22,
-    slopeBias: 0.3,
-    rise: [0.8, 5],
-    clumpMetres: 1.6,
-    crownBump: 0.5,
-    crownFade: [0.25, 0.7],
-    crownAverage: 0.62,
-    grey: [0.075, 0.08, 0.055],
-    crown: [0.22, 0.86],
-    crownLight: [0.55, 1.35],
-    shadow: [0.018, 0.024, 0.01],
-    leaf: [0.085, 0.105, 0.032],
-    rockShow: 0.57,
-    textureShare: [0.65, 1.3],
-  },
+  undergrowth: { colour: [0.052, 0.05, 0.024], share: 0.72, rockShow: 0.35, textureShare: [0.6, 1.4] },
 } as const;
 
 export const HILL_TERRAIN_KEY = 'malibu-scanned-hillside';
@@ -83,26 +65,12 @@ const FRAGMENT_PARS = `#include <common>
 uniform sampler2D uHillRock;
 varying vec3 vHillWorld;
 varying vec3 vHillNormal;
+varying float vHillBrush;
 float hillHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float hillNoise(vec2 p) {
   vec2 cell = floor(p), f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
   return mix(mix(hillHash(cell), hillHash(cell + vec2(1.0, 0.0)), f.x), mix(hillHash(cell + vec2(0.0, 1.0)), hillHash(cell + vec2(1.0, 1.0)), f.x), f.y);
-}
-vec4 hillCrowns(vec2 p) {
-  vec2 cell = floor(p), f = fract(p);
-  float nearest = 8.0, pick = 0.0;
-  vec2 toward = vec2(0.0);
-  for (int y = -1; y <= 1; y++) {
-    for (int x = -1; x <= 1; x++) {
-      vec2 offset = vec2(float(x), float(y));
-      float seed = hillHash(cell + offset);
-      vec2 centre = offset + vec2(seed, hillHash(cell + offset + 17.0)) * 0.8 + 0.1 - f;
-      float d = length(centre) / (0.38 + 0.75 * hillHash(cell + offset + 41.0));
-      if (d < nearest) { nearest = d; pick = seed; toward = centre; }
-    }
-  }
-  return vec4(nearest, pick, toward);
 }
 vec3 hillRockSample(vec3 world, vec3 normal) {
   vec3 weights = normal * normal;
@@ -129,35 +97,17 @@ float canopyShare = ${glslFloat(CANOPY.share)} * smoothstep(${glslList(CANOPY.re
 hillGround = mix(hillGround, canopyColour, canopyShare);
 vec3 hillUp = normalize(vHillNormal);
 float hillSlope = 1.0 - clamp(hillUp.y, 0.0, 1.0);
-float hillScrubField = hillNoise(vHillWorld.xz / ${glslFloat(HILL_TERRAIN.chaparral.patchMetres)} + 31.0) * 0.7 + hillNoise(vHillWorld.xz / ${glslFloat(HILL_TERRAIN.chaparral.detailMetres)} + 53.0) * 0.3;
-float hillNorth = -hillUp.z / max(length(hillUp.xz), 0.0001) * smoothstep(0.02, 0.12, hillSlope);
-hillScrubField += hillNorth * ${glslFloat(HILL_TERRAIN.chaparral.northBias)} + hillSlope * ${glslFloat(HILL_TERRAIN.chaparral.slopeBias)};
-float hillScrub = smoothstep(${glslList(HILL_TERRAIN.chaparral.edge)}, hillScrubField) * smoothstep(${glslList(HILL_TERRAIN.chaparral.rise)}, vHillWorld.y);
-float hillCrownSharp = 1.0 - smoothstep(${glslFloat(HILL_TERRAIN.chaparral.crownFade[0] * HILL_TERRAIN.chaparral.clumpMetres)}, ${glslFloat(HILL_TERRAIN.chaparral.crownFade[1] * HILL_TERRAIN.chaparral.clumpMetres)}, length(fwidth(vHillWorld.xz)));
-vec4 hillCrown = vec4(1.0, 0.5, 0.0, 0.0);
-vec3 hillChaparral = vec3(0.0);
-if (hillScrub > 0.0) {
-  hillCrown = hillCrowns(vHillWorld.xz / ${glslFloat(HILL_TERRAIN.chaparral.clumpMetres)});
-  float hillClump = (1.0 - smoothstep(${glslList(HILL_TERRAIN.chaparral.crown)}, hillCrown.x)) * mix(${glslList(HILL_TERRAIN.chaparral.crownLight)}, hillCrown.y) * (1.0 - hillCrown.x * 0.5);
-  float hillNearLight = clamp(dot(hillNear, vec3(1.0)) * 1.4, 0.0, 1.0);
-  hillClump = mix(${glslFloat(HILL_TERRAIN.chaparral.crownAverage)}, hillClump, hillCrownSharp);
-  hillChaparral = mix(vec3(${glslList(HILL_TERRAIN.chaparral.shadow)}), mix(vec3(${glslList(HILL_TERRAIN.chaparral.leaf)}), vec3(${glslList(HILL_TERRAIN.chaparral.grey)}), fract(hillCrown.y * 7.31)), clamp(hillClump, 0.0, 1.4)) * mix(${glslList(HILL_TERRAIN.chaparral.textureShare)}, hillNearLight);
-}
+float hillScrub = vHillBrush;
 float bedrock = vHillWorld.y + dot(vHillWorld.xz, vec2(0.09, 0.13)) + 5.2 * hillSpeckle;
 float hillBedding = hillNoise(vec2(dot(vHillWorld.xz, vec2(0.11, -0.07)), bedrock * 0.73));
 hillBedding = mix(hillBedding, 0.5, smoothstep(0.40, 1.45, fwidth(bedrock)));
 float hillRockShare = smoothstep(${glslList(HILL_TERRAIN.rockSlope)}, hillSlope + (hillSpeckle - 0.5) * ${glslFloat(HILL_TERRAIN.rockNoise)});
 vec3 stone = hillRockSample(vHillWorld, hillUp) * mix(${glslList(HILL_TERRAIN.beds)}, hillBedding);
-float brush = smoothstep(0.36, 0.72, hillScrubField + (hillSpeckle - 0.5) * 0.41);
+float brush = clamp(hillScrub + (hillSpeckle - 0.5) * 0.41, 0.0, 1.0);
 hillGround *= mix(vec3(1.0), vec3(${glslList(HILL_TERRAIN.branchShade)}), brush);
 vec3 hillSurface = mix(hillGround, stone, hillRockShare);
-diffuseColor.rgb *= mix(hillSurface, hillChaparral, hillScrub * (1.0 - hillRockShare * ${glslFloat(HILL_TERRAIN.chaparral.rockShow)}));
-#endif`;
-
-const NORMAL_FRAGMENT = `#include <normal_fragment_maps>
-#ifdef USE_MAP
-vec2 hillCrownTilt = -hillCrown.zw * (1.0 - smoothstep(${glslList(HILL_TERRAIN.chaparral.crown)}, hillCrown.x)) * hillScrub * hillCrownSharp * ${glslFloat(HILL_TERRAIN.chaparral.crownBump)};
-normal = normalize(normal + (viewMatrix * vec4(hillCrownTilt.x, 0.0, hillCrownTilt.y, 0.0)).xyz);
+vec3 hillLitter = vec3(${glslList(HILL_TERRAIN.undergrowth.colour)}) * mix(${glslList(HILL_TERRAIN.undergrowth.textureShare)}, clamp(dot(hillNear, vec3(1.0)) * 1.4, 0.0, 1.0));
+diffuseColor.rgb *= mix(hillSurface, hillLitter, hillScrub * ${glslFloat(HILL_TERRAIN.undergrowth.share)} * (1.0 - hillRockShare * ${glslFloat(HILL_TERRAIN.undergrowth.rockShow)}));
 #endif`;
 
 export interface HillShader {
@@ -169,12 +119,11 @@ export interface HillShader {
 export function patchHillShader(shader: HillShader, rock: THREE.Texture): void {
   shader.uniforms['uHillRock'] = { value: rock };
   shader.vertexShader = shader.vertexShader
-    .replace('#include <common>', '#include <common>\nvarying vec3 vHillWorld;\nvarying vec3 vHillNormal;')
-    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvHillWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvHillNormal = normalize(mat3(modelMatrix) * objectNormal);');
+    .replace('#include <common>', '#include <common>\nattribute float brushCover;\nvarying vec3 vHillWorld;\nvarying vec3 vHillNormal;\nvarying float vHillBrush;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvHillBrush = brushCover;\nvHillWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvHillNormal = normalize(mat3(modelMatrix) * objectNormal);');
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <common>', FRAGMENT_PARS)
     .replace('#include <map_fragment>', MAP_FRAGMENT)
-    .replace('#include <normal_fragment_maps>', NORMAL_FRAGMENT)
     .replace('#include <lights_fragment_end>', groundShineGlsl(undefined, 'loose'));
 }
 

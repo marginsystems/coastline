@@ -36,6 +36,7 @@ import { buildBeachfront } from './beachfront.ts';
 import { BEACH_SAND, BEACH_SAND_COMMON, SAND_ROUGHNESS_FRAGMENT, TRAMPLED_NORMAL_FRAGMENT, trampledSandUniforms } from './beach-sand.ts';
 import { meadowField, type FieldEdge } from './meadow-field.ts';
 import { buildKelpWrack } from './kelp-wrack.ts';
+import { brushCovered, buildHillBrush, planHillBrush, type BrushShrub } from './hill-brush.ts';
 import { hillTerrainMaterial, planarHillUvs } from './hill-terrain.ts';
 import { buildRoadShoulders } from './road-shoulders.ts';
 import { buildTownActivity, type TownActivity } from './town-activity.ts';
@@ -254,6 +255,7 @@ function assembleHills(
   pieces: THREE.BufferGeometry[],
   sandDunes: THREE.BufferGeometry[],
   spots: readonly TreeSpot[],
+  shrubs: readonly BrushShrub[],
   townTrees: readonly TreeSpot[],
   assets: TownTreeAssets | null,
 ): HillTrees {
@@ -268,7 +270,7 @@ function assembleHills(
   hills.castShadow = false;
   hills.layers.set(UNREFLECTED_LAYER);
   const forest = hillTrees(world, spots, townTrees, assets);
-  group.add(hills, forest.group);
+  group.add(hills, forest.group, buildHillBrush(shrubs));
   if (sandDunes.length) {
     const sandRises = onGround(new THREE.Mesh(mergeGeometries(sandDunes), matteGround(new THREE.MeshPhysicalMaterial({
       ...surfaceMaps('beach_sand', 1.5, 1.5), color: look.sandColour, roughness: 1,
@@ -298,6 +300,7 @@ function collectHillMound(
     sandDunes.push(dome);
   } else {
     planarHillUvs(dome);
+    brushCovered(dome);
     pieces.push(dome);
   }
   for (let i = 0; i < mound.trees; i++) {
@@ -314,7 +317,7 @@ export function buildHills(world: World, townTrees: readonly TreeSpot[], assets:
   const look = OPEN_WORLD_LOOK;
   const random = seededRandom(world.map.seed + 3);
   const pieces: THREE.BufferGeometry[] = [], sandDunes: THREE.BufferGeometry[] = [];
-  const spots: TreeSpot[] = [];
+  const spots: TreeSpot[] = [], shrubs: BrushShrub[] = [];
   const foreground = world.mounds.map((mound) => {
     const planted = mound.z < sandStartAt(world, mound.x) ? look.treesPerGardenMound : 0;
     return { ...mound, trees: mound.height <= look.gardenMoundMaxHeight ? planted : look.treesPerMound };
@@ -323,8 +326,9 @@ export function buildHills(world: World, townTrees: readonly TreeSpot[], assets:
   for (let index = 0; index < mounds.length; index++) {
     const mound = mounds[index];
     if (mound) collectHillMound(world, mound, index < foreground.length, random, pieces, sandDunes, spots);
+    if (mound) shrubs.push(...planHillBrush(world, mound, mounds, index < foreground.length));
   }
-  return assembleHills(world, pieces, sandDunes, spots, townTrees, assets);
+  return assembleHills(world, pieces, sandDunes, spots, shrubs, townTrees, assets);
 }
 
 export async function buildHillsAsync(
@@ -336,7 +340,7 @@ export async function buildHillsAsync(
   const look = OPEN_WORLD_LOOK;
   const random = seededRandom(world.map.seed + 3);
   const pieces: THREE.BufferGeometry[] = [], sandDunes: THREE.BufferGeometry[] = [];
-  const spots: TreeSpot[] = [];
+  const spots: TreeSpot[] = [], shrubs: BrushShrub[] = [];
   const foreground = world.mounds.map((mound) => {
     const planted = mound.z < sandStartAt(world, mound.x) ? look.treesPerGardenMound : 0;
     return { ...mound, trees: mound.height <= look.gardenMoundMaxHeight ? planted : look.treesPerMound };
@@ -346,12 +350,13 @@ export async function buildHillsAsync(
   for (let index = 0; index < mounds.length; index++) {
     const mound = mounds[index];
     if (mound) collectHillMound(world, mound, index < foreground.length, random, pieces, sandDunes, spots);
+    if (mound) shrubs.push(...planHillBrush(world, mound, mounds, index < foreground.length));
     if (performance.now() >= sliceEnd && index + 1 < mounds.length) {
       await yieldStep();
       sliceEnd = performance.now() + 8;
     }
   }
-  return assembleHills(world, pieces, sandDunes, spots, townTrees, assets);
+  return assembleHills(world, pieces, sandDunes, spots, shrubs, townTrees, assets);
 }
 
 export { lampClearsCrossings } from '../../../sim/world/town-fixtures.ts';
