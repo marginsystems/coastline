@@ -6,6 +6,8 @@ import { groundLift, onGround } from '../ground-layers.ts';
 import { blocksNear, sandStartAt, type World } from '../../../sim/world/world.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { surfaceMaps } from '../surfaces.ts';
+import { MEADOW_GLSL, MEADOW_GROUND, meadowArt } from './meadow-ground.ts';
+import { openLandUniforms } from './open-land.ts';
 
 export const ROAD_SHOULDERS = {
   width: { highway: 2.3, canyon: 1.6 },
@@ -18,9 +20,12 @@ export const ROAD_SHOULDERS = {
   tileMetres: 7,
   blockMargin: 0.4,
   sandMargin: 1.5,
-  ragged: 0.62,
-  raggedMetres: 1.7,
-  cutoff: 0.78,
+  ragged: 0.56,
+  raggedLayers: [[2.6, 0.5], [0.71, 0.3], [0.19, 0.2]],
+  thinning: [0.34, 0.86],
+  stones: { luminance: [0.2, 0.62], share: 0.42 },
+  rim: [0.84, 0.98],
+  trace: 0.03,
   edgeShade: 0.74,
   edgeShadeReach: 0.4,
   normalScale: 1.2,
@@ -130,7 +135,10 @@ export function shoulderGeometry(strips: readonly ShoulderStrip[]): THREE.Buffer
   return geometry;
 }
 
-export function shoulderMaterial(): THREE.MeshStandardMaterial {
+const glsl = (value: number): string => Number.isInteger(value) ? `${value}.0` : `${value}`;
+const pair = (values: readonly [number, number]): string => values.map(glsl).join(', ');
+
+export function shoulderMaterial(world: World): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({
     ...surfaceMaps('road_shoulder'),
     roughness: ROAD_SHOULDERS.roughness,
@@ -138,6 +146,7 @@ export function shoulderMaterial(): THREE.MeshStandardMaterial {
   });
   material.customProgramCacheKey = () => 'malibu-road-shoulder';
   material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, openLandUniforms(world), { uMeadowArt: { value: meadowArt() }, uMeadowTint: { value: new THREE.Color(MEADOW_GROUND.tint) } });
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float aShoulderFade;\nvarying float vShoulderFade;\nvarying vec2 vShoulderWorld;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvShoulderFade = aShoulderFade;\nvShoulderWorld = (modelMatrix * vec4(transformed, 1.0)).xz;');
@@ -145,23 +154,26 @@ export function shoulderMaterial(): THREE.MeshStandardMaterial {
       .replace('#include <common>', `#include <common>
 varying float vShoulderFade;
 varying vec2 vShoulderWorld;
-float shoulderHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float shoulderNoise(vec2 p) {
-  vec2 cell = floor(p), f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(shoulderHash(cell), shoulderHash(cell + vec2(1.0, 0.0)), f.x), mix(shoulderHash(cell + vec2(0.0, 1.0)), shoulderHash(cell + vec2(1.0, 1.0)), f.x), f.y);
-}`)
+uniform sampler2D uMeadowArt;
+uniform vec3 uMeadowTint;
+float gravelShare = 1.0;
+${MEADOW_GLSL}`)
       .replace('#include <map_fragment>', `#include <map_fragment>
-vec2 shoulderCell = vShoulderWorld / ${ROAD_SHOULDERS.raggedMetres.toFixed(2)};
-float shoulderEdge = vShoulderFade + (shoulderNoise(shoulderCell) * 0.65 + shoulderNoise(shoulderCell * 3.7 + 9.0) * 0.35 - 0.5) * ${ROAD_SHOULDERS.ragged.toFixed(2)};
-if (shoulderEdge > ${ROAD_SHOULDERS.cutoff.toFixed(2)}) discard;
-diffuseColor.rgb *= mix(${ROAD_SHOULDERS.edgeShade.toFixed(2)}, 1.0, smoothstep(0.0, ${ROAD_SHOULDERS.edgeShadeReach.toFixed(2)}, vShoulderFade));`);
+float ragged = ${ROAD_SHOULDERS.raggedLayers.map(([metres, share], i) => `landNoise(vShoulderWorld / ${glsl(metres)} + ${glsl(i * 9)}) * ${glsl(share)}`).join(' + ')} - 0.5;
+float stone = smoothstep(${pair(ROAD_SHOULDERS.stones.luminance)}, sqrt(max(dot(sampledDiffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)), 0.0))) - 0.5;
+gravelShare = 1.0 - smoothstep(${pair(ROAD_SHOULDERS.thinning)}, vShoulderFade + ragged * ${glsl(ROAD_SHOULDERS.ragged)} - stone * ${glsl(ROAD_SHOULDERS.stones.share)});
+gravelShare *= 1.0 - smoothstep(${pair(ROAD_SHOULDERS.rim)}, vShoulderFade);
+if (gravelShare < ${glsl(ROAD_SHOULDERS.trace)}) discard;
+diffuseColor.rgb *= mix(${ROAD_SHOULDERS.edgeShade.toFixed(2)}, 1.0, smoothstep(0.0, ${ROAD_SHOULDERS.edgeShadeReach.toFixed(2)}, vShoulderFade));
+vec2 sodAt = vShoulderWorld / ${glsl(MEADOW_GROUND.tileMetres)}, sodDx = dFdx(sodAt), sodDy = dFdy(sodAt);
+if (gravelShare < 1.0) diffuseColor.rgb = mix(meadowGround(uMeadowArt, sodAt, sodDx, sodDy, uMeadowTint), diffuseColor.rgb, gravelShare);`)
+      .replace('#include <normal_fragment_maps>', THREE.ShaderChunk.normal_fragment_maps.replace('mapN.xy *= normalScale;', 'mapN.xy *= normalScale * gravelShare;'));
   };
   return material;
 }
 
 export function buildRoadShoulders(world: World): THREE.Mesh {
-  const mesh = onGround(new THREE.Mesh(shoulderGeometry(shoulderStrips(world)), shoulderMaterial()), 'verge');
+  const mesh = onGround(new THREE.Mesh(shoulderGeometry(shoulderStrips(world)), shoulderMaterial(world)), 'verge');
   mesh.name = 'Malibu dirt road shoulders';
   mesh.receiveShadow = true;
   mesh.layers.set(UNREFLECTED_LAYER);
