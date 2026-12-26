@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { crestElevation, DISTANT_RANGES, distantRangeGeometry, hazeShare, landShare, RANGE_REACH } from './distant-ranges.ts';
+import { townFogDensity } from '../../render/night-sky.ts';
+import { crestElevation, DISTANT_RANGES, distantRangeGeometry, hazeShare, landShare, rangeVeil, RANGE_REACH } from './distant-ranges.ts';
 
 test('every range vertex stays inside the camera far plane', () => {
   const position = distantRangeGeometry().getAttribute('position');
@@ -88,5 +89,12 @@ test('the coastal foothills sometimes crest above the layer behind them', () => 
       else visible++;
     }
     assert.ok(hidden > 0 && visible > 0);
+  }
+});
+
+test('rain hides the ranges behind the same fog as the hills in front of them', () => {
+  for (const sunset of [0, 1]) for (const day of [0, 0.5, 1]) {
+    assert.equal(rangeVeil(townFogDensity({ day, rain: 0 }, sunset)), 0);
+    assert.ok(rangeVeil(townFogDensity({ day, rain: 1 }, sunset)) > 0.99);
   }
 });
