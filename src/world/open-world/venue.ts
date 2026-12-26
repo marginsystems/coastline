@@ -16,15 +16,15 @@ import { onAnyRoad } from '../../../sim/world/roads.ts';
 import { townBridge, townCrossings } from '../../../sim/world/town.ts';
 import { townWeather, type TownWeather } from '../../../sim/world/town-weather.ts';
 import { windowOccupancyGlow } from '../../../sim/world/world-clock.ts';
-import { beachHeightAt, buildWorld, sandStartAt, sandSurfaceHeight, shoreAt, type World } from '../../../sim/world/world.ts';
+import { beachHeightAt, buildWorld, sandInlandEdge, sandStartAt, sandSurfaceHeight, shoreAt, type World } from '../../../sim/world/world.ts';
 import { createNightSky } from '../../render/night-sky.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { instanceViews } from './instance-views.ts';
 import type { Stage } from '../../render/stage.ts';
 import { oceanSurface } from '../ocean.ts';
 import { seededRandom } from '../random.ts';
-import { groundShineGlsl, matteGround } from '../ground-shine.ts';
-import { surfaceMaps, surfaceUrl, tiledTexture } from '../surfaces.ts';
+import { matteGround } from '../ground-shine.ts';
+import { surfaceMaps } from '../surfaces.ts';
 import { forestOf, type Forest, type TreeSpot } from '../trees.ts';
 import type { Venue, VenueInfo } from '../venue.ts';
 import { buildCoastalLife, type GullCall } from './coastal-life.ts';
@@ -33,7 +33,8 @@ import { gardenTrail } from './garden-trail.ts';
 import { buildResidences } from './residences.ts';
 import { buildYardLife } from './yard-life.ts';
 import { buildBeachfront } from './beachfront.ts';
-import { BEACH_SAND, BEACH_SAND_COMMON, SAND_ROUGHNESS_FRAGMENT, TRAMPLED_NORMAL_FRAGMENT, trampledSandUniforms } from './beach-sand.ts';
+import { BEACH_SAND, beachSandMaterial } from './beach-sand.ts';
+import { buildSandDrifts } from './sand-drifts.ts';
 import { planOpenBrush } from './open-land.ts';
 import { meadowField, type FieldEdge } from './meadow-field.ts';
 import { buildKelpWrack } from './kelp-wrack.ts';
@@ -102,7 +103,7 @@ export function buildGround(world: World): { group: THREE.Group; overlays: reado
   for (let x = minX - reach; x <= maxX + reach; x += look.sandStepMetres) {
     const verge = sandStartAt(world, Math.min(Math.max(x, minX), maxX));
     const shore = shoreAt(world.map, x);
-    const from = Math.min(verge - 4, shore - 12);
+    const from = sandInlandEdge(world, x);
     nearestShore = Math.min(nearestShore, shore);
     inland.push({ x, z: from + 2 });
     for (let row = 0; row < look.dryBeachRows; row++) {
@@ -139,37 +140,7 @@ export function buildGround(world: World): { group: THREE.Group; overlays: reado
   sandGeometry.setAttribute('aSandDampness', new THREE.Float32BufferAttribute(sandDampness, 1));
   sandGeometry.setIndex(indices);
   sandGeometry.computeVertexNormals();
-  const sandMaterial = new THREE.MeshPhysicalMaterial({
-    ...surfaceMaps('beach_sand'), color: look.sandColour, roughness: 1, normalScale: new THREE.Vector2(0.64, 0.64),
-    specularIntensity: BEACH_SAND.specularIntensity,
-  });
-  sandMaterial.customProgramCacheKey = () => 'malibu-trampled-sand';
-  const grains = tiledTexture(surfaceUrl('beach_sand', 'diff'), true, 1, 1);
-  const trodden = trampledSandUniforms();
-  sandMaterial.onBeforeCompile = (shader) => {
-    shader.uniforms.uSandGrain = { value: grains };
-    Object.assign(shader.uniforms, trodden);
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aSandDampness;\nvarying float vSandDampness;\nvarying vec2 vSandPoint;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSandDampness = aSandDampness;\nvSandPoint = position.xz;');
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vSandDampness;\nvarying vec2 vSandPoint;\nuniform sampler2D uSandGrain;\n' + BEACH_SAND_COMMON)
-      .replace('#include <map_fragment>', `#include <map_fragment>
-float footprint = length(fwidth(vSandPoint));
-float windShift = sin(vSandPoint.x * 0.22) * 1.52 + cos(vSandPoint.y * 0.31) * 0.81;
-float windRows = sin(vSandPoint.y * 2.25 + vSandPoint.x * 0.42 + windShift);
-float sandLod = 1.0 - smoothstep(0.12, 0.78, footprint);
-vec3 closeGrains = texture2D(uSandGrain, vSandPoint * 1.2).rgb;
-diffuseColor.rgb = mix(diffuseColor.rgb, closeGrains * vec3(0.78, 0.70, 0.58), sandLod * 0.37);
-float trample = sandTrample(vSandPoint, vSandDampness);
-diffuseColor.rgb *= 1.16 + windRows * sandLod * 0.076 * (1.0 - trample);
-diffuseColor.rgb = sandTrampleColour(diffuseColor.rgb, vSandPoint, trample, vSandDampness);
-diffuseColor.rgb *= mix(1.02, 0.56, smoothstep(0.24, 0.83, vSandDampness));`)
-      .replace('#include <normal_fragment_maps>', TRAMPLED_NORMAL_FRAGMENT)
-      .replace('#include <roughnessmap_fragment>', SAND_ROUGHNESS_FRAGMENT)
-      .replace('#include <lights_fragment_end>', groundShineGlsl('vSandDampness', 'loose'));
-  };
-  const sand = onGround(new THREE.Mesh(sandGeometry, sandMaterial), 'sand');
+  const sand = onGround(new THREE.Mesh(sandGeometry, beachSandMaterial(look.sandColour)), 'sand');
   sand.name = 'Malibu beach sand';
   sand.receiveShadow = true;
   sand.layers.set(UNREFLECTED_LAYER);
@@ -177,9 +148,10 @@ diffuseColor.rgb *= mix(1.02, 0.56, smoothstep(0.24, 0.83, vSandDampness));`)
   const sandHeight = surfaceHeights(sandGeometry, (x, z) => sandSurfaceHeight(world, x, z));
   const kelp = buildKelpWrack(world, sandHeight);
   const lots = buildCityLots(world.cityLots);
-  group.add(grass, sand, sea, kelp, lots.group, ...parkWalks(world.trails));
+  const drifts = buildSandDrifts(world, look);
+  group.add(grass, sand, drifts, sea, kelp, lots.group, ...parkWalks(world.trails));
   if (hasCourt(world)) group.add(gardenTrail());
-  return { group, overlays: [kelp, ...lots.overlays], sandHeight };
+  return { group, overlays: [drifts, kelp, ...lots.overlays], sandHeight };
 }
 
 interface Backdrop {

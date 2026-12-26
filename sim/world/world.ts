@@ -482,10 +482,14 @@ export function beachHeightAt(world: WorldLayout, x: number, z: number, verge = 
   return strength > 0 ? strength * beachRelief(x, z, verge, shore) : 0;
 }
 
+export function sandInlandEdge(world: WorldLayout, x: number): number {
+  return Math.min(sandStartAt(world, x) - SAND_SURFACE.reachFromVerge, shoreAt(world.map, x) - SAND_SURFACE.reachFromShore);
+}
+
 export function sandSurfaceHeight(world: WorldLayout, x: number, z: number): number {
   const verge = sandStartAt(world, x);
   const shore = shoreAt(world.map, x);
-  const from = Math.min(verge - SAND_SURFACE.reachFromVerge, shore - SAND_SURFACE.reachFromShore);
+  const from = sandInlandEdge(world, x);
   const dryEnd = shore - SAND_SURFACE.wetMetres;
   const dry = (at: number): number => {
     const t = (at - from) / (dryEnd - from);

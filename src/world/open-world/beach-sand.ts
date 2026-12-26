@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { tiledTexture } from '../surfaces.ts';
+import { groundShineGlsl } from '../ground-shine.ts';
+import { surfaceMaps, surfaceUrl, tiledTexture } from '../surfaces.ts';
 
 export const BEACH_SAND = {
   colourUrl: 'textures/trampled_sand_diff.ktx2',
@@ -22,6 +23,18 @@ export const BEACH_SAND = {
   mottleMetres: [23, 7.5],
   mottle: [0.11, 0.06],
   wetMottle: 0.35,
+  normalScale: 0.64,
+} as const;
+
+export const SAND_DRIFT_EDGE = {
+  noiseMetres: [2.6, 0.8, 0.21],
+  noiseShare: [0.5, 0.32, 0.18],
+  ragged: 1.15,
+  cutoff: 0.5,
+  soft: 0.09,
+  thin: 0.35,
+  dust: 0.42,
+  dustReach: 0.34,
 } as const;
 
 const glsl = (value: number): string => Number.isInteger(value) ? `${value}.0` : `${value}`;
@@ -80,4 +93,47 @@ export function trampledSandUniforms(): { uTrampleColour: THREE.IUniform<THREE.T
     uTrampleColour: { value: tiledTexture(BEACH_SAND.colourUrl, true, 1, 1) },
     uTrampleNormal: { value: tiledTexture(BEACH_SAND.normalUrl, false, 1, 1) },
   };
+}
+
+const DRIFT_EDGE_GLSL = (): string => {
+  const { noiseMetres, noiseShare, ragged, cutoff, soft, thin, dust, dustReach } = SAND_DRIFT_EDGE;
+  const noise = noiseMetres.map((metres, i) => `sandNoise(vSandPoint / ${glsl(metres)} + ${glsl(i * 19)}) * ${glsl(noiseShare[i] ?? 0)}`).join(' + ');
+  return `
+float driftReach = vSandDrift + (${noise} - 0.5) * ${glsl(ragged)} * smoothstep(0.0, 0.2, vSandDrift) + (dot(closeGrains, vec3(0.333)) - 0.5) * ${glsl(thin)} * vSandDrift;
+diffuseColor.a = max(1.0 - smoothstep(${glsl(cutoff - soft)}, ${glsl(cutoff + soft)}, driftReach), ${glsl(dust)} * (1.0 - smoothstep(${glsl(cutoff)}, ${glsl(cutoff + dustReach)}, driftReach))) * (1.0 - smoothstep(0.85, 1.0, vSandDrift));`;
+};
+
+export function beachSandMaterial(color: THREE.ColorRepresentation, lies: 'beach' | 'drift' = 'beach'): THREE.MeshPhysicalMaterial {
+  const drift = lies === 'drift';
+  const material = new THREE.MeshPhysicalMaterial({
+    ...surfaceMaps('beach_sand'), color, roughness: 1, normalScale: new THREE.Vector2(BEACH_SAND.normalScale, BEACH_SAND.normalScale),
+    specularIntensity: BEACH_SAND.specularIntensity, transparent: drift, depthWrite: !drift,
+  });
+  material.customProgramCacheKey = () => drift ? 'malibu-sand-drift' : 'malibu-trampled-sand';
+  const grains = tiledTexture(surfaceUrl('beach_sand', 'diff'), true, 1, 1);
+  const trodden = trampledSandUniforms();
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uSandGrain = { value: grains };
+    Object.assign(shader.uniforms, trodden);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\nattribute float aSandDampness;\nvarying float vSandDampness;\nvarying vec2 vSandPoint;${drift ? '\nattribute float aSandDrift;\nvarying float vSandDrift;' : ''}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvSandDampness = aSandDampness;\nvSandPoint = position.xz;${drift ? '\nvSandDrift = aSandDrift;' : ''}`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\nvarying float vSandDampness;\nvarying vec2 vSandPoint;${drift ? '\nvarying float vSandDrift;' : ''}\nuniform sampler2D uSandGrain;\n${BEACH_SAND_COMMON}`)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+float footprint = length(fwidth(vSandPoint));
+float windShift = sin(vSandPoint.x * 0.22) * 1.52 + cos(vSandPoint.y * 0.31) * 0.81;
+float windRows = sin(vSandPoint.y * 2.25 + vSandPoint.x * 0.42 + windShift);
+float sandLod = 1.0 - smoothstep(0.12, 0.78, footprint);
+vec3 closeGrains = texture2D(uSandGrain, vSandPoint * 1.2).rgb;
+diffuseColor.rgb = mix(diffuseColor.rgb, closeGrains * vec3(0.78, 0.70, 0.58), sandLod * 0.37);
+float trample = sandTrample(vSandPoint, vSandDampness);
+diffuseColor.rgb *= 1.16 + windRows * sandLod * 0.076 * (1.0 - trample);
+diffuseColor.rgb = sandTrampleColour(diffuseColor.rgb, vSandPoint, trample, vSandDampness);
+diffuseColor.rgb *= mix(1.02, 0.56, smoothstep(0.24, 0.83, vSandDampness));${drift ? DRIFT_EDGE_GLSL() : ''}`)
+      .replace('#include <normal_fragment_maps>', TRAMPLED_NORMAL_FRAGMENT)
+      .replace('#include <roughnessmap_fragment>', SAND_ROUGHNESS_FRAGMENT)
+      .replace('#include <lights_fragment_end>', groundShineGlsl('vSandDampness', 'loose'));
+  };
+  return material;
 }
