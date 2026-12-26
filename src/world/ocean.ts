@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { openSky } from '../render/open-sky.ts';
 import { UNREFLECTED_LAYER } from '../render/reflection.ts';
 import { seaMap } from './sea-map.ts';
 
@@ -8,7 +9,6 @@ export const OCEAN = {
   distantRoughness: 0.52,
   waterMetalness: 0.04,
   waterSpecular: 0.88,
-  waterEnvIntensity: 0.54,
   directGlintKnee: 0.54,
   directGlintRolloff: 2.1,
   washRise: 0.085,
@@ -169,7 +169,6 @@ export function oceanSurface(size: number, level: number, centreZ: number, coast
     clearcoat: 0.045,
     clearcoatRoughness: 0.31,
     ior: 1.333,
-    envMapIntensity: OCEAN.waterEnvIntensity,
   });
   material.customProgramCacheKey = () => 'coast-open-ocean-even';
   material.onBeforeCompile = (shader) => {
@@ -259,6 +258,9 @@ gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor * vec3(0.58, 0.73, 0.81), airD
   surface.geometry.computeBoundingBox();
   surface.onBeforeRender = (_, __, camera) => {
     clock.value = oceanClock();
+    const sky = openSky();
+    material.envMap = sky.map;
+    material.envMapIntensity = sky.intensity;
     if (!surface.geometry.boundingBox) return;
     bounds.copy(surface.geometry.boundingBox).expandByScalar(OCEAN.padding).applyMatrix4(surface.matrixWorld);
     view.setFromProjectionMatrix(clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));

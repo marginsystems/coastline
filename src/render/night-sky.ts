@@ -4,6 +4,7 @@ import { lerp, smoothstep } from '../../sim/math.ts';
 import { TOWN_SUN, type TownWeather } from '../../sim/world/town-weather.ts';
 import { coastalSunStrength } from './coastal-air.ts';
 import { loadCoastReflectionMap } from './coast-reflections.ts';
+import { hideOpenSky, showOpenSky } from './open-sky.ts';
 import { createShadowLight, type Sky } from './sky.ts';
 import { bridgeSky, skyShares } from './sky-bridge.ts';
 import { skyEnvironment } from './sky-environment.ts';
@@ -29,6 +30,7 @@ export const NIGHT = {
   environmentIntensity: 2.2,
   environmentUrl: 'hdr/city_night_1k.hdr',
   photoEnvironmentIntensity: 0.035,
+  openSkyIntensity: 0.85,
   domeRadius: 1450,
   environmentSigma: 0.015,
   shadowHalfExtent: 70,
@@ -256,9 +258,28 @@ export function createNightSky(scene: THREE.Scene, renderer: THREE.WebGLRenderer
   const bakeNightEnvironment = (): THREE.Texture => withoutStars(uniforms.uStars, () => skyEnvironment(renderer, skyOnly, NIGHT.environmentSigma, 1, 400));
   let nightEnv: THREE.Texture | null = null;
   let fallbackEnvironment: THREE.Texture | null = null;
+  let openEnv: THREE.Texture | null = null;
   let dayEnv: THREE.Texture | null = null;
   let sunsetEnv: THREE.Texture | null = null;
   let nightPhotoRequested = false;
+  const bakeOpenNight = (): THREE.Texture => {
+    const clear = material.clone();
+    clear.uniforms.uTown = { value: 1 };
+    clear.uniforms.uDay = { value: 0 };
+    clear.uniforms.uTwilight = { value: 0 };
+    clear.uniforms.uSunset = { value: 0 };
+    clear.uniforms.uClouds = { value: 0 };
+    clear.uniforms.uStars = { value: 0 };
+    clear.uniforms.uMoon = { value: new THREE.Vector3(0, -1, 0) };
+    clear.uniforms.uDaySky = uniforms.uDaySky;
+    probe.material = clear;
+    try {
+      return skyEnvironment(renderer, skyOnly, NIGHT.environmentSigma, 1, 400);
+    } finally {
+      probe.material = material;
+      clear.dispose();
+    }
+  };
   const bakeDayEnvironment = (sunset: number): THREE.Texture => {
     const daylight = material.clone();
     daylight.uniforms.uProbe = { value: true };
@@ -328,6 +349,9 @@ export function createNightSky(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     if (!active) return;
     const shares = skyShares(probeDay);
     if (!uniforms.uDaySky.value && material.visible) return;
+    if (town && shares.day <= 0 && !openEnv && !disposed && material.visible) openEnv = bakeOpenNight();
+    if (openEnv && shares.day <= 0) showOpenSky(openEnv, NIGHT.openSkyIntensity * shares.night);
+    else hideOpenSky(openEnv);
     if (shares.day > 0 && !dayEnv) {
       scene.environment = fallbackEnvironment;
       scene.environmentRotation.set(0, 0, 0);
@@ -355,7 +379,10 @@ export function createNightSky(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     dome.visible = next;
     moon.light.visible = next;
     fill.visible = next;
-    if (!next) return;
+    if (!next) {
+      hideOpenSky(openEnv);
+      return;
+    }
     applyEnvironment();
     scene.background = material.visible ? background : fog.color;
     scene.fog = fog;
@@ -457,7 +484,9 @@ export function createNightSky(scene: THREE.Scene, renderer: THREE.WebGLRenderer
       nightEnv?.dispose();
       dayEnv?.dispose();
       sunsetEnv?.dispose();
-      nightEnv = dayEnv = sunsetEnv = null;
+      hideOpenSky(openEnv);
+      openEnv?.dispose();
+      nightEnv = openEnv = dayEnv = sunsetEnv = null;
       pmrem?.dispose();
       pmrem = null;
       moon.light.shadow.map?.dispose();
