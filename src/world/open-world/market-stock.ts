@@ -14,7 +14,7 @@ const STOCK = {
   ],
 } as const;
 
-export function cartonStock() {
+export function cartonStock(glow: number): THREE.MeshStandardMaterial {
   const n = STOCK.cartons.length;
   const map = canvasTexture(256 * n, 256, (ctx) => {
     STOCK.cartons.forEach(([name, field, ink], i) => {
@@ -48,12 +48,13 @@ export function cartonStock() {
       ctx.restore();
     });
   });
-  const material = new THREE.MeshStandardMaterial({ map, roughness: 0.72 });
+  const material = new THREE.MeshStandardMaterial({ map, emissiveMap: map, emissive: 0xffffff, emissiveIntensity: glow, roughness: 0.72 });
   material.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader.replace('#include <uv_vertex>', `#include <uv_vertex>
     float typeId = mod(floor(float(gl_InstanceID) / 5.0) + floor(float(gl_InstanceID) / 27.0), ${n}.0);
     vMapUv.x = (typeId + 0.025 + 0.95 * uv.x) / ${n}.0;
-    if (abs(normal.x) < 0.8) vMapUv.y = 0.74 + 0.035 * uv.y;`);
+    if (abs(normal.x) < 0.8) vMapUv.y = 0.74 + 0.035 * uv.y;
+    vEmissiveMapUv = vMapUv;`);
   };
   return material;
 }

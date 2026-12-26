@@ -25,6 +25,7 @@ export const GROCERY_STORE = {
   ],
   pallet: { width: 1.2, depth: 1.0, deck: 0.14 },
   propSetback: 0.15,
+  deliveryPad: { minX: 59.2, maxX: 69.8, minZ: 17, maxZ: 20, top: 0.02 },
   cartBay: { fromX: 66, toX: 77, depth: 2.1, rail: 0.9, rows: 2, spacing: 0.36 },
   bollards: { z: 58.5, xs: [47.2, 49.2, 55.8, 57.8], radius: 0.13, height: 1.0 },
 } as const;

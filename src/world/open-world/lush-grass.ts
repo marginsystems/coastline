@@ -23,7 +23,7 @@ import { surfaceUrl, tiledTexture } from '../surfaces.ts';
 import { HILL_TERRAIN } from './hill-terrain.ts';
 import { garageApronDistance } from './town-curbs.ts';
 import { cityLotPaved } from '../../../sim/world/city-lots.ts';
-import { groceryPaved } from '../../../sim/world/grocery.ts';
+import { groceryLawnCut } from '../../../sim/world/grocery.ts';
 import { parkingPadCovers } from '../../../sim/world/street-furniture.ts';
 import { shopPavingHeight } from '../../../sim/world/shopfronts.ts';
 
@@ -238,7 +238,7 @@ export function grassMaskAt(world: World, x: number, z: number, cellReach = 0): 
     }
   }
 
-  if (world.grocery && groceryPaved(world.grocery, x, z, LUSH_GRASS.garagePadMargin)) return { height, density: 0, hillShare };
+  if (world.grocery && groceryLawnCut(world.grocery, x, z, LUSH_GRASS.garagePadMargin)) return { height, density: 0, hillShare };
   if (cityLotPaved(world.cityLots, x, z, LUSH_GRASS.garagePadMargin)) return { height, density: 0, hillShare };
   if (shopPavingHeight(world, x, z, 0.35) > 0) return { height, density: 0, hillShare };
 

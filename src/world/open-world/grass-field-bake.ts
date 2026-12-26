@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { clamp, smoothstep } from '../../../sim/math.ts';
 import { cityLotPaved, cityLotsAcross } from '../../../sim/world/city-lots.ts';
-import { groceryPaved } from '../../../sim/world/grocery.ts';
+import { groceryLawnCut } from '../../../sim/world/grocery.ts';
 import { hillsHeightAt } from '../../../sim/world/mound-height.ts';
 import { onParkPath, PARK_PATH } from '../../../sim/world/park-paths.ts';
 import { houseLotAt } from '../../../sim/world/neighborhoods.ts';
@@ -155,7 +155,7 @@ function bakeGrassRow(world: World, spec: GrassBakeSpec, prep: GrassBakePrep, ro
       halfData[offset + 1] = 0;
       continue;
     }
-    if (rowGrocery && groceryPaved(rowGrocery, x, z, padEdge)) {
+    if (rowGrocery && groceryLawnCut(rowGrocery, x, z, padEdge)) {
       halfData[offset + 1] = 0;
       continue;
     }

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { marketBodies } from './market-bodies.ts';
 import { lerp } from '../../../sim/math.ts';
 import type { World } from '../../../sim/world/world.ts';
+import { GROCERY_INTERIOR } from './grocery-interior.ts';
 import { buildGroceryLot, GROCERY_LOT_LOOK } from './grocery-lot.ts';
 import { buildGroceryStore, GROCERY_STORE_LOOK } from './grocery-store.ts';
 
@@ -33,6 +34,8 @@ export function buildGrocery(world: World): GroceryView {
       const sign = lerp(GROCERY_STORE_LOOK.signDay, GROCERY_STORE_LOOK.signNight, night);
       store.sign.emissiveIntensity = sign;
       for (const material of lot.signs) material.emissiveIntensity = sign;
+      const lit = lerp(GROCERY_INTERIOR.light.day, GROCERY_INTERIOR.light.night, night);
+      for (const material of store.lit) material.emissiveIntensity = lit;
     },
   };
 }

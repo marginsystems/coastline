@@ -266,6 +266,10 @@ export function groceryPaved(plan: GroceryPlan, x: number, z: number, margin = 0
   return plan.drives.some((drive) => insideRect(drive.surface, x, z, margin));
 }
 
+export function groceryLawnCut(plan: GroceryPlan, x: number, z: number, margin = 0): boolean {
+  return groceryPaved(plan, x, z, margin) || insideRect(GROCERY_STORE.deliveryPad, x, z, margin);
+}
+
 export function groceryDriveNear(plan: GroceryPlan, x: number, z: number, reach: number): boolean {
   return plan.drives.some(({ surface }) => insideRect(surface, x, z, reach));
 }
