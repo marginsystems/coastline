@@ -1,7 +1,22 @@
 import * as THREE from 'three';
+import { createCharacterSurface } from './character/character-surface.ts';
+import { createRoomFill } from './character/room-fill.ts';
+import { receiveBuildingSun } from './render/building-sun.ts';
+import { applyPatrolUniform } from './world/open-world/emergency.ts';
 import type { CharacterAssets } from './character/character-assets.ts';
 import { bleachedWood } from './world/open-world/fallen-logs.ts';
 import { weatheredStone } from './world/open-world/hill-outcrops.ts';
+
+export function addCharacterSamples(parent: THREE.Group, assets: Pick<CharacterAssets, 'instance'>, owned: Set<THREE.Material | THREE.Skeleton>): void {
+  for (const uniformed of [false, true]) {
+    const model = assets.instance(owned);
+    createCharacterSurface(model);
+    createRoomFill(model);
+    receiveBuildingSun(model, true);
+    if (uniformed) applyPatrolUniform(model);
+    parent.add(model);
+  }
+}
 
 export function addEncounterSamples(parent: THREE.Group, assets: Pick<CharacterAssets, 'weapons'>) {
   const texture = new THREE.Texture();

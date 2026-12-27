@@ -40,7 +40,7 @@ uniform sampler2D uStreetSky;
 uniform vec4 uStreetExtent;
 uniform float uStreetDay;
 uniform sampler2D uBuildingSunPages;
-uniform sampler2D uBuildingSunDepth;
+uniform highp usampler2D uBuildingSunDepth;
 uniform vec4 uBuildingSunGrid;
 uniform float uBuildingSunDepthStep;
 const vec3 buildingSunDirection = ${vector(BUILDING_SUN_DIRECTION)};
@@ -48,8 +48,7 @@ const vec3 buildingSunRight = ${vector(BUILDING_SUN_RIGHT)};
 const vec3 buildingSunUp = ${vector(BUILDING_SUN_UP)};
 
 float blockerGap(ivec2 pixel, float referenceDepth) {
-  vec2 bytes = texelFetch(uBuildingSunDepth, pixel, 0).rg * 255.0;
-  float encoded = dot(bytes, vec2(256.0, 1.0));
+  float encoded = float(texelFetch(uBuildingSunDepth, pixel, 0).r);
   return max(0.0, (encoded - 1.0) * uBuildingSunDepthStep - referenceDepth) * step(0.5, encoded);
 }
 float buildingSunTap(ivec2 pixel, float referenceDepth) {
@@ -98,9 +97,15 @@ interface BuildingSunAtlas {
   readonly pages: readonly (readonly [x: number, y: number, pixelX: number, pixelY: number, depthOrigin: number])[];
 }
 
+function sunDepthTexture(depth: Uint16Array, width: number, height: number): THREE.DataTexture {
+  const texture = new THREE.DataTexture(depth, width, height, THREE.RedIntegerFormat, THREE.UnsignedShortType);
+  texture.needsUpdate = true;
+  return texture;
+}
+
 const standardMaterials = new WeakMap<THREE.Material, { pier: boolean }>();
 const uBuildingSunPages = { value: null as THREE.DataTexture | null };
-const uBuildingSunDepth = { value: null as THREE.DataTexture | null };
+const uBuildingSunDepth = { value: sunDepthTexture(new Uint16Array(1), 1, 1) };
 const uBuildingSunGrid = { value: new THREE.Vector4() };
 const uBuildingSunDepthStep = { value: 0 };
 export const buildingSunUniforms = { uBuildingSunPages, uBuildingSunDepth, uBuildingSunGrid, uBuildingSunDepthStep };
@@ -174,19 +179,20 @@ export function receiveBuildingSun(group: THREE.Object3D, visitsPier = false): v
   });
 }
 
-export function unpackBuildingSun(buffer: ArrayBuffer): { atlas: BuildingSunAtlas; depth: Uint8Array } {
-  const headerSize = new DataView(buffer).getUint32(0, true);
+export function unpackBuildingSun(buffer: ArrayBuffer): { atlas: BuildingSunAtlas; depth: Uint16Array } {
+  const view = new DataView(buffer);
+  const headerSize = view.getUint32(0, true);
   const atlas = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 4, headerSize))) as BuildingSunAtlas;
-  const depth = new Uint8Array(buffer, 4 + headerSize);
-  if (depth.length !== atlas.width * atlas.height * 2) throw new Error('Building shadow bake has an unexpected size');
+  const offset = 4 + headerSize;
+  const count = atlas.width * atlas.height;
+  if (buffer.byteLength - offset !== count * 2) throw new Error('Building shadow bake has an unexpected size');
+  const depth = new Uint16Array(buffer, offset - offset % 2, count);
   let i = 0;
   for (let y = 0; y < atlas.height; y++) {
     let previous = 0;
     for (let x = 0; x < atlas.width; x++) {
-      const low = depth[i] ?? 0, high = depth[i + 1] ?? 0;
-      previous = (previous + low + (high << 8)) & 0xffff;
-      depth[i++] = previous >> 8;
-      depth[i++] = previous & 255;
+      previous = (previous + view.getInt16(offset + i * 2, true)) & 0xffff;
+      depth[i++] = previous;
     }
   }
   return { atlas, depth };
@@ -212,11 +218,12 @@ export function loadBuildingSun(): Promise<void> {
       pages.set([pixelX, pixelY, start, 1], index);
     }
     const pageMap = new THREE.DataTexture(pages, width, height, THREE.RGBAFormat, THREE.FloatType);
-    const depthMap = new THREE.DataTexture(depth, atlas.width, atlas.height, THREE.RGFormat, THREE.UnsignedByteType);
+    const depthMap = sunDepthTexture(depth, atlas.width, atlas.height);
     pageMap.name = 'Malibu building shadow atlas page table';
     depthMap.name = 'Malibu building shadows from Blender Cycles';
-    for (const texture of [pageMap, depthMap]) texture.needsUpdate = true;
+    pageMap.needsUpdate = true;
     uBuildingSunPages.value = pageMap;
+    uBuildingSunDepth.value.dispose();
     uBuildingSunDepth.value = depthMap;
     uBuildingSunGrid.value.set(...atlas.minimum, ...atlas.cells);
     uBuildingSunDepthStep.value = atlas.depthStep;

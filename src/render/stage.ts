@@ -1,3 +1,5 @@
+import { CompileBatch, submitSurfaces } from './compile-batch.ts';
+import { preparePrograms, programReady, PREPARATION } from './prepare-programs.ts';
 import { createSliceYielder } from '../boot-progress.ts';
 import { PacificReflection } from './pacific-reflection.ts';
 import { cacheViewLights } from './view-lights.ts';
@@ -17,6 +19,7 @@ import { SteadyView } from './steady-view.ts';
 import { createEdgeAntialias, createMorphologyAntialias, hdrSampleCounts, morphologyInsertIndex, supportedSamples } from './antialias.ts';
 import { CoastalAir, type CoastalSun } from './coastal-air.ts';
 import { applyDynamicToTier, DYNAMIC_LEVELS, DynamicScaleGovernor, type DynamicLevel } from './dynamic-scale.ts';
+import { shareCubeProjection } from './cube-lookup.ts';
 import { skipUnlitDirectLights } from './direct-lights.ts';
 import { skipEmptyDraws } from './empty-draws.ts';
 import { ExhaustHeat } from './exhaust-heat.ts';
@@ -69,8 +72,6 @@ export const RENDER = {
   aoDenoiseSamples: 3,
   compileBatchSize: 8,
   compileSliceMs: 6,
-  textureWarmSliceMs: 10,
-  uniformWarmSliceMs: 5,
   compileMaxPolls: 240,
   vignetteBase: 0.21,
   vignetteSpeedBoost: 0.14,
@@ -177,8 +178,9 @@ export interface Stage {
   setExposure(exposure: number): void;
   setSaturation(saturation: number): void;
   applyTier(tier: QualityTier): void;
+  submitSurfaces(roots: readonly THREE.Object3D[], sources: readonly THREE.Object3D[]): void;
   compile(object: THREE.Object3D): Promise<void>;
-  compileInSlices(root: THREE.Object3D, yieldStep: () => Promise<void>, onSlice?: (done: number, total: number) => void): Promise<void>;
+  compileInSlices(root: THREE.Object3D, yieldStep: () => Promise<void>, onSlice?: (share: number, detail: string) => void): Promise<void>;
   primeNextFrame(): void;
   detailViewportSize(): { width: number; height: number };
   drawnSize(): { width: number; height: number };
@@ -271,12 +273,8 @@ function isTextureReadyForUpload(texture: THREE.Texture): boolean {
   return true;
 }
 
-export function programReady(program: THREE.WebGLProgram): boolean {
-  const check: unknown = Reflect.get(program, 'isReady');
-  return typeof check === 'function' ? Boolean(check.call(program)) : true;
-}
-
 export function createStage(canvas: HTMLCanvasElement): Stage {
+  THREE.ShaderChunk.cube_uv_reflection_fragment = shareCubeProjection(THREE.ShaderChunk.cube_uv_reflection_fragment);
   THREE.ShaderChunk.lights_fragment_begin = skipUnlitDirectLights(THREE.ShaderChunk.lights_fragment_begin);
   THREE.ShaderChunk.shadowmap_pars_fragment = stableShadowReceivers(THREE.ShaderChunk.shadowmap_pars_fragment);
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
@@ -368,9 +366,10 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
   let compileChain: Promise<void> = Promise.resolve();
   const governor = new DynamicScaleGovernor();
   const noLights = new THREE.Object3D();
-  const drawFirst = (meshes: readonly THREE.Mesh[], onBatch?: (share: number) => void): Promise<void> => {
+  const drawFirst = (meshes: readonly THREE.Mesh[], startup: boolean, onBatch?: (share: number) => void): Promise<void> => {
     const draws = collectFirstDraws(meshes, (material) => programsHeld(renderer, material));
     return drawInBatches(draws, scene, camera, {
+      startup,
       draw: (stand) => drawForFirstTime(renderer, scenePass.warmup, camera, stand),
       settled: () => drawsSettled(gl),
       now: () => performance.now(),
@@ -516,6 +515,11 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
     setExposure(exposure) { renderer.toneMappingExposure = exposure; },
     setSaturation(saturation) { setLensUniform(LENS_SATURATION, saturation); },
     applyTier,
+    submitSurfaces(roots, sources) {
+      for (const program of renderer.info.programs ?? []) programReady(program);
+      submitSurfaces(renderer, camera, scene, scenePass.warmup, roots, sources);
+      gl.flush();
+    },
     compile(object) {
       const run = async (): Promise<void> => {
         steadyShadows.steady(object);
@@ -541,7 +545,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
             }
             if (pending.size > 0) await new Promise<void>((resolve) => setTimeout(resolve, 16));
           }
-          await drawFirst(collectCompileTargets(object));
+          await drawFirst(collectCompileTargets(object), false);
         } finally {
           await Promise.allSettled(compiles);
           for (const mat of ownedDepthMaterials) mat.dispose();
@@ -557,7 +561,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
       const targets = collectCompileTargets(root);
       const shadowTargets = collectShadowTargets(root);
       const total = Math.max(1, targets.length + shadowTargets.length);
-      const view = new THREE.Group();
+      const view = new CompileBatch();
       const lighting = warmupScene(scene, camera);
       let cursor = 0;
       while (cursor < targets.length) {
@@ -565,36 +569,10 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
         while (cursor < targets.length) {
           const batch = targets.slice(cursor, cursor + RENDER.compileBatchSize);
           cursor += batch.length;
-          const hidden: THREE.Object3D[] = [];
-          const zeroCount: THREE.InstancedMesh[] = [];
-          for (const item of batch) {
-            let cur: THREE.Object3D | null = item;
-            while (cur) {
-              if (!cur.visible) {
-                cur.visible = true;
-                hidden.push(cur);
-              }
-              cur = cur.parent;
-            }
-            if (item instanceof THREE.InstancedMesh && item.count === 0) {
-              item.count = 1;
-              zeroCount.push(item);
-            }
-          }
-          const previous = renderer.getRenderTarget();
-          try {
-            renderer.setRenderTarget(scenePass.warmup);
-            view.children.push(...batch);
-            renderer.compile(view, camera, lighting);
-          } finally {
-            view.children.length = 0;
-            renderer.setRenderTarget(previous);
-            for (const inst of zeroCount) inst.count = 0;
-            for (const obj of hidden) obj.visible = false;
-          }
+          view.submit(renderer, camera, lighting, scenePass.warmup, batch);
           if (performance.now() >= sliceEnd) break;
         }
-        onSlice?.(Math.min(total, Math.round(cursor * 0.4)), total);
+        onSlice?.(PREPARATION.submitted * cursor / total, 'Preparing materials');
         await pause();
       }
       const ownedDepthMaterials: THREE.Material[] = [];
@@ -609,36 +587,15 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
           const { material: depthMat, owned } = makeShadowDepthMaterial(mesh, material);
           if (owned) ownedDepthMaterials.push(depthMat);
           const originalMaterial = mesh.material;
-          const hidden: THREE.Object3D[] = [];
-          let zeroCount = false;
-          let cur: THREE.Object3D | null = mesh;
-          while (cur) {
-            if (!cur.visible) {
-              cur.visible = true;
-              hidden.push(cur);
-            }
-            cur = cur.parent;
-          }
-          if (mesh instanceof THREE.InstancedMesh && mesh.count === 0) {
-            mesh.count = 1;
-            zeroCount = true;
-          }
-          const previous = renderer.getRenderTarget();
           try {
             mesh.material = depthMat;
-            renderer.setRenderTarget(composer.writeBuffer);
-            view.children.push(mesh);
-            renderer.compile(view, camera, lighting);
+            view.submit(renderer, camera, lighting, composer.writeBuffer, [mesh]);
           } finally {
-            view.children.length = 0;
             mesh.material = originalMaterial;
-            renderer.setRenderTarget(previous);
-            if (zeroCount && mesh instanceof THREE.InstancedMesh) mesh.count = 0;
-            for (const obj of hidden) obj.visible = false;
           }
           if (performance.now() >= sliceEnd) break;
         }
-        onSlice?.(Math.min(total, Math.round((cursor + shadowCursor) * 0.45)), total);
+        onSlice?.(PREPARATION.submitted * (cursor + shadowCursor) / total, 'Preparing shadows');
         await pause();
       }
       renderer.compile(noLights, camera, scene);
@@ -646,8 +603,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
       renderer.setRenderTarget(null);
       holdPrograms(renderer);
       for (const depthMat of ownedDepthMaterials) depthMat.dispose();
-      const pending = new Set<THREE.WebGLProgram>(renderer.info.programs ?? []);
-      const totalPrograms = Math.max(1, pending.size);
+      gl.flush();
       const textureQueue = new Set<THREE.Texture>(loadedDecodedTextures());
       if (buildingSunUniforms.uBuildingSunPages.value) textureQueue.add(buildingSunUniforms.uBuildingSunPages.value);
       if (buildingSunUniforms.uBuildingSunDepth.value) textureQueue.add(buildingSunUniforms.uBuildingSunDepth.value);
@@ -668,27 +624,14 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
         }
         return uploaded;
       };
-      let polls = 0;
-      while (pending.size > 0 && polls < RENDER.compileMaxPolls) {
-        polls += 1;
-        const sliceStart = performance.now();
-        const sliceEnd = sliceStart + RENDER.uniformWarmSliceMs;
-        for (const program of pending) {
-          if (!programReady(program)) continue;
-          prepareLights(program.getUniforms());
-          pending.delete(program);
-          if (performance.now() >= sliceEnd) break;
-        }
-        const texEnd = sliceStart + RENDER.textureWarmSliceMs;
-        if (performance.now() < texEnd) uploadTextureSlice(texEnd);
-        const settled = totalPrograms - pending.size;
-        onSlice?.(Math.min(total, Math.round(total * (0.45 + (settled / totalPrograms) * 0.15))), total);
-        if (pending.size > 0) await yieldStep();
-      }
-      for (const program of pending) {
-        prepareLights(program.getUniforms());
-        await pause();
-      }
+      await preparePrograms(renderer.info.programs ?? [], {
+        prepareLights, yieldStep, uploadUntil: uploadTextureSlice,
+        now: () => performance.now(),
+        report: (share, ready, count) => onSlice?.(
+          THREE.MathUtils.lerp(PREPARATION.submitted, PREPARATION.linked, share),
+          ready === count ? 'Preparing reflections and camera effects' : `Shaders ready · ${ready} of ${count}`,
+        ),
+      });
       renderer.initRenderTarget(scenePass.target);
       if (ao.enabled) {
         ao.render(renderer, composer.writeBuffer, composer.readBuffer, 0.016, false);
@@ -721,11 +664,11 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
       }
       renderer.setRenderTarget(null);
       while (texCursor < textureList.length) {
-        const uploaded = uploadTextureSlice(performance.now() + RENDER.textureWarmSliceMs);
-        onSlice?.(Math.min(total, Math.round(total * (0.6 + (texCursor / Math.max(1, textureList.length)) * 0.05))), total);
+        const uploaded = uploadTextureSlice(performance.now() + PREPARATION.textureMs);
+        onSlice?.(THREE.MathUtils.lerp(PREPARATION.linked, PREPARATION.uploaded, texCursor / textureList.length), 'Loading textures');
         if (uploaded && texCursor < textureList.length) await pause();
       }
-      await drawFirst(targets, (share) => onSlice?.(Math.min(total, Math.round(total * (0.65 + share * 0.35))), total));
+      await drawFirst(targets, true, (share) => onSlice?.(THREE.MathUtils.lerp(PREPARATION.uploaded, 1, share), 'Drawing the first views'));
       holdPrograms(renderer);
     },
     primeNextFrame() {

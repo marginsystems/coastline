@@ -18,6 +18,7 @@ import { setTownMasonryWetness } from '../world/open-world/wall-wetness.ts';
 import { ROAD } from '../world/road-material.ts';
 import type { OpenWorldVenue } from '../world/open-world/venue.ts';
 import { setNeonBounceWetness } from './neon-bounce.ts';
+import { skyShares } from './sky-bridge.ts';
 import type { Stage } from './stage.ts';
 
 export const ATMOSPHERE_BLEND = { damping: 3.2, settled: 0.002 } as const;
@@ -104,6 +105,14 @@ export function shouldPreloadNeon(params: URLSearchParams): boolean {
   const override = parseAtmosphereQuery(params).lighting;
   const active = override ?? parseSettings(readStorage(SETTINGS_STORAGE_KEY)).lighting;
   return active === 'night' || active === 'cycle';
+}
+
+export function shouldPreloadNightPhoto(params: URLSearchParams): boolean {
+  const query = parseAtmosphereQuery(params);
+  const active = query.lighting ?? parseSettings(readStorage(SETTINGS_STORAGE_KEY)).lighting;
+  if (active !== 'cycle') return active === 'night';
+  const minutes = query.startHour === null ? WORLD_CLOCK.defaultStartMinutes : query.startHour * WORLD_CLOCK.minutesPerHour;
+  return skyShares(solarStateAt(minutes).daylight).day <= 0;
 }
 
 export function blendToward(current: number | null, target: number, dt: number): number {

@@ -57,6 +57,12 @@ test('vehicle probe reflects sky dome, buildings, and skyline while skipping ins
   rendererStub.render = () => { renderedFaces += 1; shadowed.push(rendererStub.shadowMap.needsUpdate); };
   assert.equal(probe.prime(), null);
   probe.setInterval(0.5);
+  const sky = new THREE.WebGLRenderTarget(768, 1024, { type: THREE.HalfFloatType }).texture;
+  sky.mapping = THREE.CubeUVReflectionMapping;
+  scene.environment = sky;
+  assert.equal(probe.prime(), sky);
+  assert.deepEqual(filteredAt, []);
+  scene.environment = null;
   const primed = probe.prime();
   assert.equal(renderedFaces, 0);
   const mirror = { value: 1 };

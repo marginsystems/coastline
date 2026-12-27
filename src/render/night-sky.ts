@@ -222,7 +222,7 @@ export function probeLightRatio(target: THREE.Color, live: THREE.Color, referenc
   target.setRGB(live.r / reference.r, live.g / reference.g, live.b / reference.b).multiplyScalar(intensity);
 }
 
-export function createNightSky(scene: THREE.Scene, renderer: THREE.WebGLRenderer, initiallyActive = true, lighting: 'circuit' | 'town' = 'circuit'): NightSky {
+export function createNightSky(scene: THREE.Scene, renderer: THREE.WebGLRenderer, initiallyActive = true, lighting: 'circuit' | 'town' = 'circuit', preloadNight = false): NightSky {
   const town = lighting === 'town';
   const dark = town ? { ...NIGHT, ...NEON } : NIGHT;
   const direction = new THREE.Vector3(...NIGHT.moonDirection).normalize();
@@ -259,7 +259,6 @@ export function createNightSky(scene: THREE.Scene, renderer: THREE.WebGLRenderer
   const probe = new THREE.Mesh(geometry, material);
   probe.scale.setScalar(100);
   skyOnly.add(probe);
-  let pmrem: THREE.PMREMGenerator | null = null;
   const bakeNightEnvironment = (): THREE.Texture => withoutStars(uniforms.uStars, () => skyEnvironment(renderer, skyOnly, NIGHT.environmentSigma, 1, 400));
   let nightEnv: THREE.Texture | null = null;
   let fallbackEnvironment: THREE.Texture | null = null;
@@ -312,30 +311,27 @@ export function createNightSky(scene: THREE.Scene, renderer: THREE.WebGLRenderer
   let disposed = false;
   const background = new THREE.Color(0x000000);
   const fog = new THREE.FogExp2(dark.fogColour, dark.fogDensity);
-  const ensureNightEnvironment = (): void => {
-    if (!nightEnv && !disposed) {
-      nightEnv = bakeNightEnvironment();
-    }
+  const requestNightPhoto = (): void => {
     if (nightPhotoRequested || disposed) return;
     nightPhotoRequested = true;
     void loadNightPhoto().then((photo) => {
       if (!photo) return;
       if (disposed) {
         photo.dispose();
-        pmrem?.dispose();
-        pmrem = null;
         return;
       }
-      pmrem ??= new THREE.PMREMGenerator(renderer);
-      const previous = nightEnv;
-      nightEnv = pmrem.fromEquirectangular(photo).texture;
-      nightIntensity = NIGHT.photoEnvironmentIntensity;
-      applyEnvironment();
-      previous?.dispose();
-      photo.dispose();
-      pmrem.dispose();
-      pmrem = null;
-    });
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      try {
+        const previous = nightEnv;
+        nightEnv = pmrem.fromEquirectangular(photo).texture;
+        nightIntensity = NIGHT.photoEnvironmentIntensity;
+        applyEnvironment();
+        previous?.dispose();
+      } finally {
+        photo.dispose();
+        pmrem.dispose();
+      }
+    }).catch((error: unknown) => console.warn('Could not prepare night reflections.', error));
   };
   const moon = createShadowLight(scene, {
     direction: NIGHT.moonDirection, colour: dark.moonColour, intensity: dark.moonIntensity,
@@ -373,7 +369,8 @@ export function createNightSky(scene: THREE.Scene, renderer: THREE.WebGLRenderer
       const swap = lerp(DAY.probeSwapFloor, 1, smoothstep(0, 0.5, Math.abs(probeSunset * 2 - 1)));
       scene.environmentIntensity = daylight * shares.day * (1 - probeSunset * 0.14) * swap;
     } else {
-      ensureNightEnvironment();
+      if (!nightEnv && !disposed) nightEnv = bakeNightEnvironment();
+      requestNightPhoto();
       scene.environmentRotation.set(0, 0, 0);
       scene.environment = nightEnv;
       scene.environmentIntensity = nightIntensity * (dayEnv ? shares.night : 1);
@@ -393,6 +390,7 @@ export function createNightSky(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     scene.fog = fog;
   };
   applyActive(initiallyActive);
+  if (preloadNight) requestNightPhoto();
 
   const preparePanorama = async (): Promise<void> => {
     const photo = await loadSkyPanorama().catch((error: unknown) => {
@@ -497,8 +495,6 @@ export function createNightSky(scene: THREE.Scene, renderer: THREE.WebGLRenderer
       hideOpenSky(openEnv);
       openEnv?.dispose();
       nightEnv = openEnv = dayEnv = sunsetEnv = null;
-      pmrem?.dispose();
-      pmrem = null;
       moon.light.shadow.map?.dispose();
       uniforms.uDaySky.value?.dispose();
       geometry.dispose();

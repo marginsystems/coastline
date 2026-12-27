@@ -74,6 +74,92 @@ test('slow draws go one at a time, quick ones in growing batches and unseen ones
   assert.deepEqual(await run(80, true), [12]);
 });
 
+test('startup keeps at most two small batches in flight and reports only completed draws', async () => {
+  const scene = new THREE.Scene();
+  const sun = new THREE.DirectionalLight();
+  scene.add(sun);
+  const draws = Array.from({ length: 5 }, () => new THREE.Mesh());
+  const queued: THREE.Mesh[] = [], progress: number[] = [];
+  const signal: (() => void)[] = [];
+  let disposed = 0;
+  for (const draw of draws) draw.geometry.addEventListener('dispose', () => { disposed++; });
+  const work = drawInBatches(draws, scene, new THREE.Camera(), {
+    startup: true, now: () => 0, unseen: () => false,
+    draw(stage) {
+      assert.equal(stage.children[0], sun);
+      for (const child of stage.children) if (child instanceof THREE.Mesh) queued.push(child);
+    },
+    settled: () => new Promise(resolve => { signal.push(resolve); }),
+  }, done => progress.push(done));
+  assert.equal(queued.length, 2);
+  assert.deepEqual(progress, []);
+  signal[1]?.();
+  await Promise.resolve();
+  assert.deepEqual(progress, []);
+  signal[0]?.();
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.deepEqual(progress, [1, 2]);
+  assert.deepEqual(queued, draws);
+  assert.equal(disposed, 0);
+  signal[2]?.();
+  signal[3]?.();
+  await work;
+  assert.deepEqual(progress, [1, 2, 4, 5]);
+  assert.equal(disposed, draws.length);
+  assert.equal(sun.parent, scene);
+});
+
+test('a slow CPU submission waits for the driver before adding more work', async () => {
+  const draws = [new THREE.Mesh(), new THREE.Mesh()];
+  let clock = 0, count = 0;
+  await drawInBatches(draws, new THREE.Scene(), new THREE.Camera(), {
+    startup: true, now: () => clock, unseen: () => false,
+    draw: () => { count++; clock += FIRST_DRAWS.submitMs; },
+    settled: async () => { await Promise.resolve(); assert.equal(count, 1); count--; },
+  });
+  assert.equal(count, 0);
+});
+
+test('a slow second submission drains both fences before queuing a third batch', async () => {
+  const scene = new THREE.Scene();
+  const night = new THREE.Texture();
+  const draws = [new THREE.Mesh(), new THREE.Mesh(), new THREE.Mesh()];
+  const events: string[] = [];
+  let clock = 0, id = 0;
+  await drawInBatches(draws, scene, new THREE.Camera(), {
+    startup: true, now: () => clock, unseen: () => false,
+    draw(stage) {
+      id++;
+      events.push('draw ' + id);
+      if (id === 2) clock += FIRST_DRAWS.submitMs;
+      if (id === 3) assert.equal(stage.environment, night);
+    },
+    settled: async () => {},
+  }, done => {
+    events.push('ready ' + done);
+    if (done === 2) scene.environment = night;
+  });
+  assert.deepEqual(events, ['draw 1', 'draw 2', 'ready 1', 'ready 2', 'draw 3', 'ready 3']);
+});
+
+test('first-draw errors still drain outstanding work before disposing the stand-ins', async () => {
+  const draws = [new THREE.Mesh(), new THREE.Mesh()];
+  const log: string[] = [];
+  draws[0]?.geometry.addEventListener('dispose', () => log.push('disposed'));
+  let submitted = 0;
+  await assert.rejects(drawInBatches(draws, new THREE.Scene(), new THREE.Camera(), {
+    startup: true, now: () => 0, unseen: () => false, draw: () => {},
+    async settled() {
+      if (++submitted === 1) throw new Error('first fence failed');
+      await Promise.resolve();
+      await Promise.resolve();
+      log.push('settled');
+    },
+  }), /first fence failed/);
+  assert.deepEqual(log, ['settled', 'disposed']);
+});
+
 test('an invisible first draw keeps the scene format and samples without resolving a display-sized buffer', () => {
   const scene = sceneBuffer(4, new THREE.DepthTexture(2, 2, THREE.UnsignedIntType));
   const warmup = sceneBuffer(4, new THREE.DepthTexture(2, 2, THREE.UnsignedIntType));

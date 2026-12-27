@@ -11,8 +11,20 @@ export const MODEL_TEXTURES = {
 
 let transcoder: KTX2Loader | null = null;
 
+export function warmTextureTranscoder(loader: KTX2Loader): void {
+  if (loader.transcoderPending) return;
+  const pending = loader.init();
+  void pending.catch(() => {
+    if (loader.transcoderPending !== pending) return;
+    loader.dispose();
+    loader.transcoderPending = null;
+  });
+}
+
 export function bindTextureTranscoder(renderer: WebGLRenderer): KTX2Loader {
-  transcoder ??= new KTX2Loader().detectSupport(renderer).setWorkerLimit(MODEL_TEXTURES.workerLimit);
+  if (transcoder) return transcoder;
+  transcoder = new KTX2Loader().detectSupport(renderer).setWorkerLimit(MODEL_TEXTURES.workerLimit);
+  if (typeof Worker !== 'undefined' && typeof WebAssembly !== 'undefined') warmTextureTranscoder(transcoder);
   return transcoder;
 }
 

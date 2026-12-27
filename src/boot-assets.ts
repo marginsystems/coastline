@@ -17,6 +17,7 @@ import { loadStreetProbes } from './render/street-probes.ts';
 import { FULL_QUALITY } from './render/quality.ts';
 import type { Stage } from './render/stage.ts';
 import { carModelOptionsFor } from './world/hero-car-manager.ts';
+import { fetchModelEarly } from './world/model-loader.ts';
 import { loadCar, PAINT_STORAGE_KEY, paintById, type CarVisual } from './world/car-model.ts';
 import { loadCoastalPlanterParts } from './world/open-world/coastal-props.ts';
 import { loadFleetView, type FleetView } from './world/open-world/fleet-view.ts';
@@ -60,6 +61,12 @@ export function resolveInitialBootVehicle(): InitialBootVehicle {
       ? 'olive'
       : paintById(null).id;
   return { id: collection.active, paint };
+}
+
+export function preloadBootVehicles(vehicleId: PlayerVehicleId): void {
+  const car = carModelOptionsFor(vehicleId).url ?? BOOT_ASSETS.carUrl;
+  void fetchModelEarly(car);
+  if (car !== BOOT_ASSETS.carUrl) void fetchModelEarly(BOOT_ASSETS.carUrl);
 }
 
 export function startBootAssets(stage: Stage, heroPaint: string, vehicleId: PlayerVehicleId = 'coupe'): BootAssets {

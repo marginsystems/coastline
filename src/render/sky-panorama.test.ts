@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { TOWN_SUN } from '../../sim/world/town-weather.ts';
 import { solarStateAt } from '../../sim/world/world-clock.ts';
 import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
-import { createSkyRotation, loadSkyPanorama, PANORAMA, panoramaTexture, skyProjection } from './sky-panorama.ts';
+import { createSkyRotation, loadSkyPanorama, PANORAMA, panoramaTexture, preloadSkyPanorama, skyProjection } from './sky-panorama.ts';
 
 test('the shipped dome is the original Poly Haven 4K Radiance panorama', () => {
   const hdr = readFileSync('public/' + PANORAMA.path);
@@ -34,12 +34,11 @@ test('transferred RGBE pixels match Three’s half float texture, orientation an
   texture.dispose();
 });
 
-test('a failed transfer decodes the same download even after its buffer detaches', async (t) => {
+test('a failed worker decodes the same preloaded blob on the main thread', async (t) => {
   class FailedWorker {
     onmessageerror?: (event: MessageEvent) => void;
-    postMessage(bytes: ArrayBuffer, transfer: Transferable[]) {
-      structuredClone(bytes, { transfer });
-      assert.equal(bytes.byteLength, 0);
+    postMessage(request: { source: Blob }) {
+      assert.equal(request.source, blob);
       this.onmessageerror?.(new MessageEvent('messageerror'));
     }
     terminate() {}
@@ -52,12 +51,16 @@ test('a failed transfer decodes the same download even after its buffer detaches
     else Reflect.deleteProperty(globalThis, 'Worker');
   });
   const source = new Uint8Array([20, 80, 64, 130]);
-  const request = t.mock.method(THREE.FileLoader.prototype, 'loadAsync', async () => new Blob([source]));
+  const blob = new Blob([source]);
+  const request = t.mock.method(THREE.FileLoader.prototype, 'loadAsync', async () => blob);
   const warning = t.mock.method(console, 'warn', () => undefined);
-  const decode = t.mock.method(HDRLoader.prototype, 'createDataTexture', (bytes: ArrayBuffer) => {
+  const decode = t.mock.method(HDRLoader.prototype, 'parse', (bytes: ArrayBuffer) => {
     assert.deepEqual(new Uint8Array(bytes), source);
-    return new THREE.DataTexture(null, PANORAMA.width, PANORAMA.height);
+    return { data: new Uint16Array(PANORAMA.width * PANORAMA.height * 4), width: PANORAMA.width, height: PANORAMA.height };
   });
+  preloadSkyPanorama();
+  preloadSkyPanorama();
+  assert.equal(request.mock.callCount(), 1);
   const photo = await loadSkyPanorama();
   photo.dispose();
   assert.equal(request.mock.callCount(), 1);

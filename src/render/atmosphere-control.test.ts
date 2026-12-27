@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { blendToward, forcedRainFor, nightAmountFor, parseAtmosphereQuery, shouldPreloadNeon, sunsetAmountFor } from './atmosphere-control.ts';
+import { blendToward, forcedRainFor, nightAmountFor, parseAtmosphereQuery, shouldPreloadNeon, shouldPreloadNightPhoto, sunsetAmountFor } from './atmosphere-control.ts';
 
 test('atmosphere URL overrides parse weather, lighting, and clock parameters cleanly', () => {
   assert.deepEqual(parseAtmosphereQuery(new URLSearchParams('')), { weather: null, lighting: null, startHour: null, startDay: null, timeScale: null });
@@ -24,6 +24,15 @@ test('weather and lighting helpers map cleanly to simulation inputs', () => {
   assert.equal(nightAmountFor('night'), 1);
   assert.equal(shouldPreloadNeon(new URLSearchParams('lighting=cycle')), true);
   assert.equal(shouldPreloadNeon(new URLSearchParams('lighting=day')), false);
+});
+
+test('early night reflections follow the initial lighting and clock without adding a daytime download', () => {
+  for (const query of ['lighting=night&hour=12', 'time=neon', 'lighting=cycle&hour=23', 'time=live&hour=1']) {
+    assert.equal(shouldPreloadNightPhoto(new URLSearchParams(query)), true, query);
+  }
+  for (const query of ['lighting=afternoon&hour=23', 'time=dusk', 'lighting=cycle', 'time=live&hour=12']) {
+    assert.equal(shouldPreloadNightPhoto(new URLSearchParams(query)), false, query);
+  }
 });
 
 test('a lighting change eases over many frames and starts settled on load', () => {

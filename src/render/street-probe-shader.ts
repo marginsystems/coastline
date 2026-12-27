@@ -18,7 +18,7 @@ float streetProbeHeight(float height) {
 }
 
 vec4 streetProbePair(vec2 uv, float level, float fraction) {
-  return mix(texture(uStreetProbes, vec3(uv, level)), texture(uStreetProbes, vec3(uv, level + 4.0)), fraction);
+  return mix(textureLod(uStreetProbes, vec3(uv, level), 0.0), textureLod(uStreetProbes, vec3(uv, level + 4.0), 0.0), fraction);
 }
 
 vec3 streetProbeLobe(vec4 moment, vec3 energy, vec3 worldN) {
@@ -42,7 +42,7 @@ void sampleStreetProbes(vec3 position, vec3 worldN, vec3 geometricN, float day, 
   if (edgeDistance <= 0.0) return;
   float border = smoothstep(0.0, ${STREET_PROBES.border.toFixed(1)}, edgeDistance);
   vec2 uv = (grid + 0.5) / size;
-  float ground = texture(uStreetProbes, vec3(uv, 3.0)).a * uProbeGrid.w;
+  float ground = textureLod(uStreetProbes, vec3(uv, 3.0), 0.0).a * uProbeGrid.w;
   float height = position.y + geometricN.y * ${STREET_PROBES.lift} - ground;
   float fade = 1.0 - smoothstep(uProbeHeights.w, ${STREET_PROBES.ceiling.toFixed(1)}, height);
   if (fade <= 0.0) return;

@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { gunzipSync } from 'node:zlib';
-import { Vector3 } from 'three';
+import { gunzipSync, gzipSync } from 'node:zlib';
+import { NearestFilter, RedIntegerFormat, UnsignedShortType, Vector3 } from 'three';
 import { LATIGO_LOTS, openingFrontPoint } from '../../sim/world/latigo-opening.ts';
 import { MALIBU } from '../../sim/world/malibu.ts';
 import { TOWN_SUN } from '../../sim/world/town-weather.ts';
 import { buildWorld } from '../../sim/world/world.ts';
-import { BUILDING_SUN, BUILDING_SUN_DIRECTION, BUILDING_SUN_RIGHT, BUILDING_SUN_UP, unpackBuildingSun } from './building-sun.ts';
+import {
+  BUILDING_SUN, BUILDING_SUN_DIRECTION, BUILDING_SUN_RIGHT, BUILDING_SUN_UP,
+  buildingSunUniforms, loadBuildingSun, unpackBuildingSun,
+} from './building-sun.ts';
 
 const encodedParts = BUILDING_SUN.files.map((file) => readFileSync(new URL(`../../public/${file}`, import.meta.url)));
 const payload = gunzipSync(Buffer.concat(encodedParts));
@@ -25,10 +28,61 @@ function occluderDistance(point: Vector3): number {
   const size = BUILDING_SUN.tile - BUILDING_SUN.guard * 2;
   const px = page[2] + Math.floor((x - col) * size) + BUILDING_SUN.guard;
   const py = page[3] + Math.floor((y - row) * size) + BUILDING_SUN.guard;
-  const index = (py * atlas.width + px) * 2;
-  const encoded = (depth[index] ?? 0) * 256 + (depth[index + 1] ?? 0);
+  const encoded = depth[py * atlas.width + px] ?? 0;
   return encoded === 0 ? 0 : page[4] + (encoded - 1) * atlas.depthStep - point.dot(BUILDING_SUN_DIRECTION);
 }
+
+const heights = new Uint16Array([0, 65535, 0, 32768, 0x1234, 0, 32768, 65535, 32767, 1]);
+
+function packedDepth(unaligned: boolean): ArrayBuffer {
+  const width = 5;
+  const json = JSON.stringify({ width, height: 2, minimum: [0, 0], cells: [1, 1], pages: [[0, 0, 0, 0, 0]], depthStep: 0.01 });
+  const header = new TextEncoder().encode(json.length % 2 === Number(unaligned) ? json : json + ' ');
+  const offset = 4 + header.length;
+  const buffer = new ArrayBuffer(offset + heights.byteLength);
+  const view = new DataView(buffer);
+  view.setUint32(0, header.length, true);
+  new Uint8Array(buffer, 4, header.length).set(header);
+  let previous = 0;
+  for (const [i, height] of heights.entries()) {
+    if (i % width === 0) previous = 0;
+    view.setInt16(offset + 2 * i, height - previous, true);
+    previous = height;
+  }
+  return buffer;
+}
+
+test('signed depth deltas wrap per row and decode in place after either header alignment', () => {
+  for (const unaligned of [false, true]) {
+    const buffer = packedDepth(unaligned);
+    const { depth } = unpackBuildingSun(buffer);
+    assert.equal(depth.buffer, buffer);
+    assert.deepEqual(depth, heights);
+    assert.throws(() => unpackBuildingSun(packedDepth(unaligned).slice(0, -1)), /unexpected size/);
+  }
+});
+
+test('the shadow sampler has an integer fallback until the R16UI atlas replaces it', async (t) => {
+  const { uBuildingSunDepth, uBuildingSunDepthStep } = buildingSunUniforms;
+  const fallback = uBuildingSunDepth.value;
+  assert.equal(uBuildingSunDepthStep.value, 0);
+  assert.deepEqual(fallback.image.data, new Uint16Array([0]));
+  const dispose = t.mock.method(fallback, 'dispose');
+  const gzip = gzipSync(new Uint8Array(packedDepth(true)));
+  const parts = [gzip.subarray(0, 8), gzip.subarray(8)];
+  t.mock.method(globalThis, 'fetch', async () => new Response(parts.shift()));
+  await loadBuildingSun();
+  assert.equal(dispose.mock.callCount(), 1);
+  assert.equal(uBuildingSunDepthStep.value, 0.01);
+  assert.deepEqual(uBuildingSunDepth.value.image.data, heights);
+  for (const texture of [fallback, uBuildingSunDepth.value]) {
+    assert.equal(texture.format, RedIntegerFormat);
+    assert.equal(texture.type, UnsignedShortType);
+    assert.equal(texture.minFilter, NearestFilter);
+    assert.equal(texture.magFilter, NearestFilter);
+    assert.equal(texture.generateMipmaps, false);
+  }
+});
 
 test('the fixed sun bake covers every Malibu building at the runtime sun angle', () => {
   assert.deepEqual(atlas.basis[2], TOWN_SUN);

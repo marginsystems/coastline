@@ -376,6 +376,7 @@ export interface VenueBuildProgress {
 }
 
 export interface BuiltParts {
+  readonly interiors?: ReturnType<typeof buildAccessibleInteriors>;
   readonly info: VenueInfo;
   readonly world: World;
   readonly sky: ReturnType<typeof createNightSky>;
@@ -427,7 +428,7 @@ export function assembleOpenWorldVenue(stage: Stage, parts: BuiltParts): OpenWor
     roadShoulders, hillOutcrops, delineators, streetPropsGroup, palms, shrubs, planters, surfRacks, beachProps, streetRealism,
   } = parts;
   const group = new THREE.Group();
-  const hospitals = buildHospitals(world), residences = buildResidences(world), interiors = buildAccessibleInteriors(world);
+  const hospitals = buildHospitals(world), residences = buildResidences(world), interiors = parts.interiors ?? buildAccessibleInteriors(world);
   const parks = buildYardLife(world.parkGrounds, [], [], 'Park');
   ground.group.add(...parks.ground);
   const lanterns = pierLights(world);

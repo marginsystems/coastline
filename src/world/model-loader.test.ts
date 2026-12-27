@@ -2,7 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fetchModelEarly, loadModel, modelLoader } from './model-loader.ts';
+import { FileLoader } from 'three';
+import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
+import { fetchModelEarly, loadModel, modelLoader, warmTextureTranscoder } from './model-loader.ts';
 
 function sources(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap(entry => entry.isDirectory() ? sources(join(dir, entry.name)) : entry.name.endsWith('.ts') && !entry.name.endsWith('.test.ts') ? [join(dir, entry.name)] : []);
@@ -16,6 +18,32 @@ test('models load only through the loader that decodes KTX2 textures', () => {
 test('a model with KTX2 textures refuses to load until the renderer binds the transcoder', async () => {
   const data = readFileSync(join('public', 'models', 'scenery', 'delineator.glb'));
   await assert.rejects(modelLoader().parseAsync(Uint8Array.from(data).buffer, ''), /KTX2/);
+});
+
+test('texture decoding shares the early Basis downloads and can retry a failed preload', async (t) => {
+  const loader = new KTX2Loader();
+  const requests: string[] = [];
+  let online = false;
+  t.mock.method(FileLoader.prototype, 'loadAsync', async (url: string) => {
+    requests.push(url);
+    if (!url.endsWith('.wasm')) return '';
+    if (!online) throw new Error('cold edge');
+    return new ArrayBuffer(1);
+  });
+  warmTextureTranscoder(loader);
+  const first = loader.transcoderPending;
+  assert.ok(first);
+  assert.equal(requests.length, 2);
+  assert.equal(loader.init(), first);
+  await assert.rejects(first, /cold edge/);
+  assert.equal(loader.transcoderPending, null);
+  online = true;
+  const retry = loader.init();
+  warmTextureTranscoder(loader);
+  assert.equal(loader.init(), retry);
+  await retry;
+  assert.deepEqual(requests.slice(2), requests.slice(0, 2));
+  loader.dispose();
 });
 
 test('a model fetched early is downloaded once, and a failed early download is tried again', async (t) => {

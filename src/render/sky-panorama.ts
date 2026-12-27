@@ -1,11 +1,12 @@
 import * as THREE from 'three';
-import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
+import { decodePanorama, PANORAMA_RGBE } from './panorama-rgbe.ts';
 import { runBootWorker } from '../boot-worker.ts';
 
 export const PANORAMA = {
-  path: 'hdr/malibu_sky_4k.hdr',
-  width: 4096,
-  height: 2048,
+  path: 'hdr/' + PANORAMA_RGBE.original,
+  packed: 'hdr/' + PANORAMA_RGBE.packed,
+  width: PANORAMA_RGBE.width,
+  height: PANORAMA_RGBE.height,
   sunU: 0.5952,
   sunElevation: 48,
   minimumSlope: 0.18,
@@ -54,21 +55,35 @@ export function panoramaTexture({ width, height, data }: PanoramaPixels): THREE.
 }
 
 async function readPanorama(): Promise<THREE.DataTexture> {
-  const loader = new HDRLoader();
-  if (typeof Worker === 'undefined') return loader.loadAsync(PANORAMA.path);
-  const source = await new THREE.FileLoader().setResponseType('blob').loadAsync(PANORAMA.path);
+  const packed = typeof import.meta.env === 'object' && import.meta.env.PACKED_PANORAMA === true;
+  const source = await new THREE.FileLoader().setResponseType('blob').loadAsync(packed ? PANORAMA.packed : PANORAMA.path);
   if (!(source instanceof Blob)) throw new Error('Invalid panorama data');
-  const bytes = await source.arrayBuffer();
-  try {
-    const worker = new Worker(new URL('./panorama-worker.ts', import.meta.url), { type: 'module' });
-    return panoramaTexture(await runBootWorker<PanoramaPixels>(worker, bytes, [bytes]));
-  } catch (error: unknown) {
-    console.warn('Decoding the Malibu panorama on the main thread.', error);
-    return loader.createDataTexture(bytes.byteLength ? bytes : await source.arrayBuffer());
+  if (typeof Worker !== 'undefined') {
+    try {
+      const worker = new Worker(new URL('./panorama-worker.ts', import.meta.url), { type: 'module' });
+      const pixels = await runBootWorker<PanoramaPixels | null>(worker, { source, packed });
+      if (pixels) return panoramaTexture(pixels);
+    } catch (error: unknown) {
+      console.warn('Decoding the Malibu panorama on the main thread.', error);
+    }
   }
+  return panoramaTexture(await decodePanorama({ source, packed }));
 }
 
-export async function loadSkyPanorama(): Promise<THREE.DataTexture> {
+let pending: Promise<THREE.DataTexture> | undefined;
+
+export function preloadSkyPanorama(): void {
+  pending ??= preparePanorama();
+  void pending.catch(() => undefined);
+}
+
+export function loadSkyPanorama(): Promise<THREE.DataTexture> {
+  const photo = pending ?? preparePanorama();
+  pending = undefined;
+  return photo;
+}
+
+async function preparePanorama(): Promise<THREE.DataTexture> {
   const photo = await readPanorama();
   if (photo.image.width !== PANORAMA.width || photo.image.height !== PANORAMA.height) {
     photo.dispose();

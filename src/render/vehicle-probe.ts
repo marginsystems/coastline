@@ -107,6 +107,10 @@ export class VehicleProbe {
 
   prime(): THREE.Texture | null {
     if (this.interval <= 0) return null;
+    const sky = this.scene.environment;
+    const image = sky?.image;
+    if (sky?.mapping === THREE.CubeUVReflectionMapping && sky.type === THREE.HalfFloatType &&
+        image && typeof image === 'object' && 'height' in image && image.height === PROBE.size * 4) return sky;
     const { renderer } = this;
     const previous = renderer.getRenderTarget();
     const previousFace = renderer.getActiveCubeFace();

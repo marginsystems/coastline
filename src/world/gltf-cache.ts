@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { modelLoader } from './model-loader.ts';
+import { loadModel } from './model-loader.ts';
 
 const cachedLoads = new Map<string, Promise<GLTF>>();
 const sharedTextures = new WeakSet<THREE.Texture>();
@@ -24,7 +24,7 @@ export function isSharedGltfTexture(texture: THREE.Texture): boolean {
 export function loadSharedGltf(url: string): Promise<GLTF> {
   const existing = cachedLoads.get(url);
   if (existing) return existing;
-  const loading = modelLoader().loadAsync(url).then((gltf) => {
+  const loading = loadModel(url).then((gltf) => {
     gltf.scene.updateMatrixWorld(true);
     registerTextures(gltf.scene);
     return gltf;

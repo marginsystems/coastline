@@ -4,9 +4,12 @@ import { planShopStreet } from '../../../sim/world/shopfronts.ts';
 import { townBridge, townCrossings } from '../../../sim/world/town.ts';
 import { buildWorld } from '../../../sim/world/world.ts';
 import { createSliceYielder, yieldBootTask } from '../../boot-progress.ts';
+import { receiveBuildingSun } from '../../render/building-sun.ts';
 import { createNightSky } from '../../render/night-sky.ts';
 import type { Stage } from '../../render/stage.ts';
 import { bakeStreetLightInSlices } from '../../render/street-light.ts';
+import type { CarVisual } from '../car-model.ts';
+import { buildAccessibleInteriors } from './accessible-interiors.ts';
 import type { VenueInfo } from '../venue.ts';
 import { buildBeachSigns } from './beach-signs.ts';
 import { buildBeachfront } from './beachfront.ts';
@@ -58,6 +61,12 @@ const VENUE_ASYNC = {
   sliceMs: 8,
 } as const;
 
+interface VenuePreparation {
+  readonly neon: boolean;
+  readonly night: boolean;
+  readonly vehicle: Promise<CarVisual>;
+}
+
 export async function buildOpenWorldVenueAsync(
   info: VenueInfo,
   stage: Stage,
@@ -65,10 +74,11 @@ export async function buildOpenWorldVenueAsync(
   townTreeAssets: TownTreeAssets | Promise<TownTreeAssets | null> | null = null,
   onStep?: VenueBuildProgress,
   beforeSurfaces?: () => Promise<void>,
-  preloadNeon = false,
+  preparation?: VenuePreparation,
 ): Promise<OpenWorldVenue> {
   const maybeYield = createSliceYielder(VENUE_ASYNC.sliceMs, yieldBootTask);
   const survey = loadSantaMonica();
+  const sky = createNightSky(stage.scene, stage.renderer, initiallyActive, 'town', preparation?.night);
   const step = async (fraction: number, label: string, detail: string): Promise<void> => {
     if (onStep) await onStep(fraction, label, detail);
   };
@@ -77,14 +87,20 @@ export async function buildOpenWorldVenueAsync(
   const shops = planShopStreet(world);
   const grassField = bakeGrassFieldInSlices(world, yieldBootTask);
   const lighting = bakeStreetLightInSlices(world.blocks, shops);
-  const neonLighting = preloadNeon ? preloadNeonBounce(world.blocks, shops.units) : null;
+  const neonLighting = preparation?.neon ? preloadNeonBounce(world.blocks, shops.units) : null;
   const crossings = townCrossings(world);
   const paving = preparePaving(world, crossings);
   await step(0.25, 'Preparing Coastal Sky…', 'Baking Malibu daylight & horizon');
-  const sky = createNightSky(stage.scene, stage.renderer, initiallyActive, 'town');
   await step(0.32, 'Sculpting Terrain & Ranges…', 'Raising Santa Monica hills, beach & Pacific ocean');
   if (beforeSurfaces) await beforeSurfaces();
+  const interiors = buildAccessibleInteriors(world);
+  await maybeYield();
   const ground = buildGround(world, stage.pacific);
+  const firstMaterials = preparation && Promise.all([sky.prepared, preparation.vehicle]).then(([, car]) => {
+    receiveBuildingSun(ground.group);
+    receiveBuildingSun(car.root, true);
+    stage.submitSurfaces([interiors.group, ground.group, car.root], [car.root, interiors.group]);
+  }).catch((error: unknown) => console.warn('Deferring early materials to full startup.', error));
   await maybeYield();
   await step(0.39, 'Growing Coastal Grass…', 'Seeding hillside wildflower meadows & roadside verges');
   const grass = assembleLushGrass(world, await grassField);
@@ -153,11 +169,12 @@ export async function buildOpenWorldVenueAsync(
   const activity = buildTownActivity(world, crossings, prepare, 0, { ambientSedans: false });
   const [mountains] = await Promise.all([survey, lighting, sky.prepared]);
   const ranges = buildDistantRanges(sky.dome, mountains);
+  await firstMaterials;
   await beachProps.prepared;
   if (neonLighting) await neonLighting;
   await maybeYield();
   return assembleOpenWorldVenue(stage, {
-    info, world, sky, roads, wear, planting, latigo, townTrees, hills, grass, ramps, garages, rails,
+    info, world, sky, interiors, roads, wear, planting, latigo, townTrees, hills, grass, ramps, garages, rails,
     buildings, storefronts, ground, beachfront, streets, lamps, hydrants, coastLife, activity,
     ranges, fallenLogs, grocery, looseModels, beachSigns, trashBarrels, beachCamps, cityLotLife, redCurbs,
     roadShoulders, hillOutcrops, delineators, streetPropsGroup, palms, shrubs, planters, surfRacks, beachProps, streetRealism,

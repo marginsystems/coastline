@@ -14,10 +14,8 @@ import './styles/sprint-hud.css';
 import './styles/menu.css';
 import './styles/narrow-window.css';
 import * as THREE from 'three';
-import { addEncounterSamples } from './boot-samples.ts';
+import { addCharacterSamples, addEncounterSamples } from './boot-samples.ts';
 import { createWindshieldBurst } from './fx/windshield.ts';
-import { applyPatrolUniform } from './world/open-world/emergency.ts';
-import { createCharacterSurface } from './character/character-surface.ts';
 import { rankInfoForRep } from '../sim/career-rep.ts';
 import { createCoastlineSim } from '../sim/game.ts';
 import { isPlayerVehicleId, vehicleMaxHp, type PlayerVehicleId } from '../sim/vehicle-catalog.ts';
@@ -33,7 +31,7 @@ import { createRadioSession } from './audio/radio-session.ts';
 import { createReloadAudio } from './audio/reload-audio.ts';
 import { createSfxVariator } from './audio/sfx-variation.ts';
 import type { ShotSound } from './audio/sounds.ts';
-import { loadDeferredPoliceFleet, primeSceneForCompile, resolveInitialBootVehicle, startBootAssets } from './boot-assets.ts';
+import { loadDeferredPoliceFleet, preloadBootVehicles, primeSceneForCompile, resolveInitialBootVehicle, startBootAssets } from './boot-assets.ts';
 import { armBootGate, awaitPeople } from './boot-gate.ts';
 import { createBootProgress, createSliceYielder, yieldBootTask } from './boot-progress.ts';
 import { createHybridCamera } from './camera/hybrid-camera.ts';
@@ -66,9 +64,10 @@ import { createGarageSession } from './open-world/garage-session.ts';
 import { createArcadeScores, findScoreSender } from './portal/arcade.ts';
 import { element } from './page.ts';
 import { createRemoteVehicleFleet } from './remote-vehicle-fleet.ts';
-import { createAtmosphereController, shouldPreloadNeon } from './render/atmosphere-control.ts';
+import { createAtmosphereController, shouldPreloadNeon, shouldPreloadNightPhoto } from './render/atmosphere-control.ts';
 import { receiveBuildingSun } from './render/building-sun.ts';
 import { FULL_QUALITY } from './render/quality.ts';
+import { preloadSkyPanorama } from './render/sky-panorama.ts';
 import { createStage } from './render/stage.ts';
 import { probeEnvironmentKey, VehicleProbe } from './render/vehicle-probe.ts';
 import { canCaptureGameplayPointer, installRuntimeKeys } from './runtime-keys.ts';
@@ -86,10 +85,10 @@ const CAMERA_RADIUS = 0.7;
 
 const BOOT_MILESTONES = {
   layout: 0.1,
-  venueWeight: 0.65,
-  assets: 0.54,
-  physics: 0.58,
-  graphics: 0.62,
+  venueWeight: 0.42,
+  assets: 0.35,
+  physics: 0.38,
+  graphics: 0.42,
   reflections: 0.96,
   firstFrame: 0.99,
 } as const;
@@ -99,6 +98,9 @@ async function boot(): Promise<void> {
   wireMakerCredit(document.querySelector<HTMLAnchorElement>('#maker'), Reflect.get(window, 'OWA'));
   installSpringVariables(document.documentElement.style);
   const progress = createBootProgress();
+  const bootVehicle = resolveInitialBootVehicle();
+  preloadSkyPanorama();
+  preloadBootVehicles(bootVehicle.id);
   const venueModule = import('./world/open-world/venue-async.ts');
   const pause = createSliceYielder(undefined, yieldBootTask);
   const canvas = element('#game', HTMLCanvasElement);
@@ -111,14 +113,18 @@ async function boot(): Promise<void> {
   stage.renderer.toneMapping = THREE.AgXToneMapping;
   progress.setTarget(BOOT_MILESTONES.layout, 'Loading Malibu', 'Mapping the coastline');
   await progress.yieldFrame();
-  const bootVehicle = resolveInitialBootVehicle();
   const initialPaint = bootVehicle.paint;
+  const wrecks = createVehicleWreckFx(stage.scene);
   const assets = startBootAssets(stage, initialPaint, bootVehicle.id);
   const { buildOpenWorldVenueAsync } = await venueModule;
   const openWorld = await buildOpenWorldVenueAsync(venueInfo('world'), stage, true, assets.townTrees, async (fraction, label, detail) => {
     progress.setTarget(fraction * BOOT_MILESTONES.venueWeight, label, detail);
     await pause();
-  }, () => assets.surfaceScans, shouldPreloadNeon(params));
+  }, () => assets.surfaceScans, {
+    neon: shouldPreloadNeon(params),
+    night: shouldPreloadNightPhoto(params),
+    vehicle: assets.carVisual,
+  });
   progress.setTarget(BOOT_MILESTONES.assets, 'Preparing vehicles', 'Loading cars, characters and shadows');
   await progress.yieldFrame();
   const [RAPIER, carVisual, rigPool, parkedFleet] = await Promise.all([assets.rapier, assets.carVisual, assets.rigPool, assets.parkedFleet, assets.buildingSun]);
@@ -130,7 +136,6 @@ async function boot(): Promise<void> {
   const fx = createWorldFx(rigPool.assets.weapons, rigPool.assets.items, (object) => stage.compile(object));
   const throwableFx = createThrowableFx();
   const remoteCosmeticsFx = createRemoteCosmeticsFx();
-  const wrecks = createVehicleWreckFx(stage.scene);
   carVisual.setCoastFallback?.(true);
   carVisual.setPaint?.(initialPaint);
   for (const group of [carVisual.root, parkedFleet?.group]) if (group) receiveBuildingSun(group, true);
@@ -417,18 +422,11 @@ async function boot(): Promise<void> {
   samples.visible = false;
   const releaseSamples = addEncounterSamples(samples, rigPool.assets);
   try {
-    for (const uniformed of [false, true]) {
-      const model = rigPool.assets.instance(resources);
-      createCharacterSurface(model);
-      receiveBuildingSun(model, true);
-      if (uniformed) applyPatrolUniform(model);
-      samples.add(model);
-    }
+    addCharacterSamples(samples, rigPool.assets, resources);
     stage.scene.add(samples);
-    await stage.compileInSlices(stage.scene, progress.yieldFrame, (done, total) => {
-      const fraction = done / total;
+    await stage.compileInSlices(stage.scene, progress.yieldFrame, (fraction, detail) => {
       const range = BOOT_MILESTONES.reflections - BOOT_MILESTONES.graphics;
-      progress.setTarget(BOOT_MILESTONES.graphics + fraction * range, 'Preparing graphics', 'Compiling shaders and loading textures');
+      progress.setTarget(BOOT_MILESTONES.graphics + fraction * range, 'Preparing graphics', detail);
     }).catch((error: unknown) => console.error(error));
   } finally {
     samples.removeFromParent();

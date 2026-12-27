@@ -38,8 +38,8 @@ float sampleNeonVolume(vec3 worldPos, out vec4 irradTap, out vec4 dirTap) {
   vec2 irradUv = (slotOrigin * uNeonAtlas.z + 0.5 + frac * uNeonParams.z) / irradSize;
   vec2 dirUv = (slotOrigin * uNeonAtlas.w + 0.5 + frac * uNeonParams.w) / dirSize;
   float layerW = (neonHeightLayer(worldPos.y) + 0.5) / ${NEON_BOUNCE.heights.length.toFixed(1)};
-  irradTap = texture(uNeonIrradiance, vec3(irradUv, layerW));
-  dirTap = texture(uNeonDirection, vec3(dirUv, layerW));
+  irradTap = textureLod(uNeonIrradiance, vec3(irradUv, layerW), 0.0);
+  dirTap = textureLod(uNeonDirection, vec3(dirUv, layerW), 0.0);
   return topAtten;
 }
 `;

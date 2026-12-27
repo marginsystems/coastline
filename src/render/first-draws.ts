@@ -4,6 +4,8 @@ import { shapeKey } from './stage-compile.ts';
 export const FIRST_DRAWS = {
   vertices: 3,
   largestBatch: 64,
+  startupBatches: 2,
+  submitMs: 8,
   slowMs: 110,
   quickMs: 45,
   pollMs: 3,
@@ -109,6 +111,7 @@ export function warmupScene(scene: THREE.Scene, camera: THREE.Camera): THREE.Sce
 }
 
 export interface FirstDrawDeps {
+  readonly startup?: boolean;
   readonly draw: (stage: THREE.Scene) => void;
   readonly settled: () => Promise<void>;
   readonly now: () => number;
@@ -116,21 +119,39 @@ export interface FirstDrawDeps {
 }
 
 export async function drawInBatches(draws: readonly THREE.Mesh[], scene: THREE.Scene, camera: THREE.Camera, deps: FirstDrawDeps, onBatch?: (done: number) => void): Promise<void> {
+  const pending: { started: number; end: number; size: number; ready: Promise<void> }[] = [];
+  const lighting = deps.startup ? warmupScene(scene, camera) : null;
+  const limit = deps.startup ? FIRST_DRAWS.startupBatches : 1;
   let size = 1, at = 0;
   try {
     while (at < draws.length) {
+      const started = deps.now();
       if (deps.unseen()) size = FIRST_DRAWS.largestBatch;
-      const stage = warmupScene(scene, camera), from = deps.now();
+      const stage = lighting ?? warmupScene(scene, camera);
+      stage.environment = scene.environment;
+      stage.environmentIntensity = scene.environmentIntensity;
+      stage.environmentRotation.copy(scene.environmentRotation);
+      const lights = stage.children.length;
       stage.children.push(...draws.slice(at, at + size));
       deps.draw(stage);
+      stage.children.length = lights;
       at = Math.min(draws.length, at + size);
-      onBatch?.(at);
-      await deps.settled();
-      const spent = deps.now() - from;
-      if (spent > FIRST_DRAWS.slowMs) size = Math.max(1, size >> 1);
-      else if (spent < FIRST_DRAWS.quickMs) size = Math.min(FIRST_DRAWS.largestBatch, size * 2);
+      const ready = deps.settled();
+      void ready.catch(() => undefined);
+      pending.push({ started, end: at, size, ready });
+      const drain = at === draws.length || deps.now() - started >= FIRST_DRAWS.submitMs;
+      while (pending.length >= (drain ? 1 : limit)) {
+        const batch = pending.shift();
+        if (!batch) break;
+        await batch.ready;
+        onBatch?.(batch.end);
+        const spent = deps.now() - batch.started;
+        if (spent > FIRST_DRAWS.slowMs) size = Math.max(1, batch.size >> 1);
+        else if (spent < FIRST_DRAWS.quickMs) size = Math.min(FIRST_DRAWS.largestBatch, batch.size * 2);
+      }
     }
   } finally {
+    if (pending.length) await Promise.allSettled(pending.map(batch => batch.ready));
     for (const mesh of draws) {
       mesh.geometry.dispose();
       if (mesh instanceof THREE.InstancedMesh) mesh.dispose();
@@ -142,11 +163,14 @@ export async function drawsSettled(gl: WebGLRenderingContext | WebGL2RenderingCo
   if (!('fenceSync' in gl)) return;
   const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
   gl.flush();
-  for (let poll = 0; fence && poll < FIRST_DRAWS.mostPolls; poll++) {
-    await new Promise<void>((resolve) => setTimeout(resolve, FIRST_DRAWS.pollMs));
-    if (gl.getSyncParameter(fence, gl.SYNC_STATUS) === gl.SIGNALED) break;
+  try {
+    for (let poll = 0; fence && poll < FIRST_DRAWS.mostPolls; poll++) {
+      await new Promise<void>((resolve) => setTimeout(resolve, FIRST_DRAWS.pollMs));
+      if (gl.getSyncParameter(fence, gl.SYNC_STATUS) === gl.SIGNALED) break;
+    }
+  } finally {
+    gl.deleteSync(fence);
   }
-  gl.deleteSync(fence);
 }
 
 export function programsHeld(renderer: Pick<THREE.WebGLRenderer, 'properties'>, material: THREE.Material): string {
