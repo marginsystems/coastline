@@ -23,7 +23,7 @@ import { cityGrip, DRIVE, handlingFor } from './world/drive.ts';
 import { reliefSlope } from './world/relief.ts';
 import { dragUnderCar, ROLL_OVER } from './world/roll-over.ts';
 import { STOREFRONT, type Storefront } from './world/storefront.ts';
-import { hullReach, VEHICLES, type VehicleKind } from './world/vehicle-contact.ts';
+import { hullReach, slideRetention, VEHICLES, type VehicleKind } from './world/vehicle-contact.ts';
 import { carGroundAt } from './world/wheel-ground.ts';
 import { pushOutOfBlocks, surfaceAt } from './world/world.ts';
 import type { World } from './world.ts';
@@ -410,7 +410,9 @@ export function createRapierVehiclePool(world: World): RapierVehiclePool {
         const dfImp = groundedDownforceImpulse(spec.mass, postSuspVel.x, postSuspVel.z, upW.y, subDt);
         if (dfImp < 0) body.applyImpulse({ x: 0, y: dfImp, z: 0 }, true);
         if (!rig.delivery && v.driverId === null && rig.spinHoldTimer > 0) {
-          const linKeep = M.exp(-VEHICLE_PHYS.unmannedSlideDrag * subDt);
+          const speed = M.hypot(postSuspVel.x, postSuspVel.z);
+          const grip = cityGrip(surface, rig.wetness, rig.tune.roadTyres, v.kind);
+          const linKeep = slideRetention(speed, VEHICLE_PHYS.unmannedSlideDrag, grip.tyreAcceleration * (grounded / 4), subDt);
           const yawKeep = M.exp(-VEHICLE_PHYS.unmannedYawDrag * subDt);
           targetVx = postSuspVel.x * linKeep;
           targetVz = postSuspVel.z * linKeep;
@@ -431,7 +433,7 @@ export function createRapierVehiclePool(world: World): RapierVehiclePool {
         car.vz = postSuspVel.z;
         car.yawRate = postSuspAng.y;
 
-        if (!rig.delivery && v.driverId === null && !v.coasting && car.speed > 0) {
+        if (v.hp > 0 && !rig.delivery && v.driverId === null && !v.coasting && car.speed > 0) {
           const spd = M.hypot(car.vx, car.vz);
           if (spd > 0.01) {
             const keep = Math.max(0, 1 - (subDt * VEHICLE_SIM.parkingDecel) / spd);

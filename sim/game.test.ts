@@ -110,7 +110,7 @@ test('player boards car via approach/seat choreography, drives, exits cleanly, a
   assert.equal(hashA, hashB, 'simulation must be bit-for-bit deterministic');
 });
 
-const REPLAYS = [{ seed: 7, hash: '960b30f9' }, { seed: 4242, hash: 'fa63cbc2' }, { seed: 90210, hash: '14fd548d' }] as const;
+const REPLAYS = [{ seed: 7, hash: '3153bde4' }, { seed: 4242, hash: 'b53598d1' }, { seed: 90210, hash: 'd64bd86d' }] as const;
 
 for (const { seed, hash } of REPLAYS) {
   test(`seed ${seed} replays 2000 steps of driving and walking to the recorded state`, async () => {

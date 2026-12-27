@@ -1,4 +1,4 @@
-import type { RagdollState } from '../../sim/player.ts';
+import { clearingWindshield, type RagdollState } from '../../sim/player.ts';
 import * as THREE from 'three';
 import { FOOT_SIDES, type FootSide } from './gait.ts';
 import { legOf, type GroundProbe } from './foot-plant.ts';
@@ -8,6 +8,7 @@ type SupportPose = RagdollState | 'slide' | 'death' | null;
 
 const SUPPORT = {
   cell: 0.045, lift: 0.42, margin: 0.004, maxRise: 0.34, release: 13,
+  bodyReach: 1.4,
   footCell: 0.024, kneeForward: 0.48, sides: 3,
 } as const;
 
@@ -188,7 +189,7 @@ export function createSurfaceContact(model: THREE.Object3D) {
   return (root: THREE.Object3D, ground: GroundProbe | null, base: number, support: SupportPose, dt: number) => {
     if (lastSupport !== support || !ground) settlement = 0;
     lastSupport = support;
-    if (!ground) return;
+    if (!ground || (typeof support === 'object' && support && clearingWindshield(support))) return;
     probes.clear();
     root.updateMatrixWorld(true);
     deficit.L = deficit.R = 0;
@@ -196,10 +197,15 @@ export function createSurfaceContact(model: THREE.Object3D) {
     const ceiling = base + SUPPORT.maxRise + SUPPORT.margin;
     const probeY = base + SUPPORT.lift;
     const maxHeight = base + SUPPORT.maxRise;
+    const bounds = typeof support === 'object' && support?.ejected
+      ? ground.supportLimit?.(root.position.x, root.position.z, SUPPORT.bodyReach, maxHeight) ?? maxHeight
+      : maxHeight;
     const evalPoint = (wx: number, wy: number, wz: number, left: boolean, shoe: boolean, bin: number): void => {
       const side: FootSide = left ? 'L' : 'R';
       const previous = support ? penetration : deficit[side];
       if (wy + previous > ceiling) return;
+      if (wy + previous > bounds + SUPPORT.margin && Math.abs(wx - root.position.x) <= SUPPORT.bodyReach
+        && Math.abs(wz - root.position.z) <= SUPPORT.bodyReach) return;
       const x = Math.round(wx / bin), z = Math.round(wz / bin);
       const key = (x * 1000000 + z) * 2 + (shoe ? 1 : 0);
       let height = probes.get(key);

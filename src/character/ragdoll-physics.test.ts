@@ -10,6 +10,7 @@ import { vehicleSurfaces } from '../../sim/vehicle-surfaces.ts';
 import { createWorld } from '../../sim/world.ts';
 import { loadCharacterAssetsFromDisk } from '../../test/character-rig.ts';
 import { CharacterRig } from './character-view.ts';
+import { groundProbeFor } from './ground-probe.ts';
 import { RAGDOLL } from './ragdoll-bodies.ts';
 import type { ObstacleProbe } from './ragdoll-physics.ts';
 
@@ -115,6 +116,9 @@ test('live Malibu Rapier ragdoll collides with vehicle hoods, honors MOVE.windsh
   ];
   world.vehicleSurfaces = vehicleSurfaces(poses);
   phys.syncVehicles(poses, null, world.vehicleSurfaces);
+  const probe = groundProbeFor(world);
+  assert.ok(probe.supportLimit);
+  assert.ok(probe.supportLimit(0, 168, 1.4, 2) >= 1.36);
 
   const p = createPlayerState(0, 1.0, 160.5, 0);
   launchPlayerRagdoll(p, 0, EJECT.lift, 18, EJECT.seconds);
@@ -158,11 +162,18 @@ test('live Malibu Rapier ragdoll collides with vehicle hoods, honors MOVE.windsh
     const hipsObj = rig.root.getObjectByName('DEF-hips');
     assert.ok(hipsObj);
     const hips = hipsObj.getWorldPosition(new Vector3());
+    if (i === 0) assert.ok(hips.y < p.y + 0.5, 'the roof must not launch the whole body above the windshield');
     if (Math.abs(hips.z - 168) < 2.6 && hips.y > 0.75) sawElevatedContact = true;
   }
 
   assert.equal(phys.world.bodies.len(), bodiesBefore + 11, 'expected 11 active Rapier ragdoll bodies');
   assert.equal(phys.world.impulseJoints.len(), jointsBefore + 10, 'expected 10 active Rapier ragdoll joints');
+  const hinges = phys.world.impulseJoints.getAll().filter(j => j instanceof RAPIER.RevoluteImpulseJoint);
+  assert.equal(hinges.length, 4);
+  for (const hinge of hinges) {
+    assert.ok(hinge.limitsEnabled());
+    assert.ok(hinge.limitsMin() > 0 && hinge.limitsMax() < Math.PI);
+  }
   assert.ok(sawSourceIgnored, 'source vehicle should be ignored for ragdoll collision during MOVE.windshieldClear');
   assert.ok(sawSourceRestored, 'source vehicle ragdoll collision should re-enable after MOVE.windshieldClear');
   assert.ok(sawElevatedContact, 'ejected ragdoll should stay elevated over parked sedan hood/roof');

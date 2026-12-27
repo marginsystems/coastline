@@ -73,9 +73,9 @@ test('a traffic driver sits behind the wheel of a turned car with both hands on 
       assert.ok(joint);
       return joint.getWorldPosition(new THREE.Vector3()).sub(new THREE.Vector3(car.x, car.y, car.z)).applyAxisAngle(new THREE.Vector3(0, 1, 0), -car.yaw);
     };
-    assert.ok(local('hips').distanceTo(new THREE.Vector3(0.42, 0.45, -0.22)) < 0.06, String(local('hips').toArray()));
-    assert.ok(local('handL').distanceTo(new THREE.Vector3(0.52, 0.745, 0.175)) < 0.12, String(local('handL').toArray()));
-    assert.ok(local('handR').distanceTo(new THREE.Vector3(0.21, 0.745, 0.175)) < 0.12, String(local('handR').toArray()));
+    assert.ok(local('hips').distanceTo(new THREE.Vector3(0.38, 0.51, 0.065)) < 0.06, String(local('hips').toArray()));
+    assert.ok(local('handL').distanceTo(new THREE.Vector3(0.495, 0.775, 0.305)) < 0.08, String(local('handL').toArray()));
+    assert.ok(local('handR').distanceTo(new THREE.Vector3(0.185, 0.775, 0.305)) < 0.08, String(local('handR').toArray()));
     assert.ok(local('footL').y > 0.28 && local('footR').y > 0.28);
     assert.ok(local('head').y < 1.2, String(local('head').y));
   }

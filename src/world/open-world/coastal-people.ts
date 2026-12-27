@@ -1,3 +1,4 @@
+import type { VehicleKind } from '../../../sim/world/vehicle-contact.ts';
 import type { CitizenDog } from './citizen-dogs.ts';
 import type { CitizenAccessory, CitizenLook } from './citizen-looks.ts';
 import type { CivilianStyle } from './civilian.ts';
@@ -13,6 +14,9 @@ export interface CoastalPose {
   stride: number;
   walking: boolean;
   waiting: boolean;
+  vehicleKind?: VehicleKind;
+  pitch?: number;
+  roll?: number;
   fallen?: number;
   flinch?: number;
   fall?: PedestrianFallState;

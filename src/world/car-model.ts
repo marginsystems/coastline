@@ -168,6 +168,7 @@ export type WheelPoint = WheelFootprint;
 
 export interface CarVisual {
   readonly root: THREE.Group;
+  readonly cabinMatrix?: THREE.Matrix4;
   readonly overlays: THREE.Object3D[];
   readonly damage: CarDamage;
   readonly wheels: readonly WheelPoint[];
@@ -539,6 +540,7 @@ export async function loadCar(
 
   return {
     root,
+    cabinMatrix: chassis.matrixWorld,
     overlays: [contactShadow, glow, beam, tailSplash, ...cones, ...glass, ...backfire.flames, ...(lightbar?.overlays ?? [])],
     damage,
     wheels: wheelPoints,

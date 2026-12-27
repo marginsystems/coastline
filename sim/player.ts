@@ -1,3 +1,4 @@
+import { CRASH, recordCrashHit, type CrashInjuries } from './crash-injury.ts';
 import { sweepFall } from './fall-contact.ts';
 import { rememberSupport, rideSupport } from './vehicle-surfaces.ts';
 import type { BenchMode } from './bench.ts';
@@ -56,6 +57,9 @@ export const MOVE = {
   mantleMaxVy: 4,
   windshieldClear: 0.115,
   ragdollForceRecoverSeconds: 2.5,
+  fallStillSpeed: 1.2,
+  fallRise: 0.8,
+  fallSafetyMargin: 1.35,
   approachSpeed: 5.0,
   boardSeconds: 1.48,
   exitSeconds: 1.18,
@@ -154,6 +158,7 @@ export interface RagdollState {
   timer: number;
   elapsed: number;
   ejected?: boolean;
+  injuries?: CrashInjuries;
   source?: number;
   roll: number;
   pitch: number;
@@ -264,6 +269,10 @@ export function launchPlayerRagdoll(p: PlayerState, vx: number, vy: number, vz: 
   };
 }
 
+export function clearingWindshield(rd: RagdollState): boolean {
+  return !!rd.ejected && rd.source !== undefined && rd.elapsed < MOVE.windshieldClear;
+}
+
 export function ragdollTravel(p: PlayerState, elapsed: number) {
   const clearance = p.ragdoll?.ejected ? clamp(1 - elapsed / MOVE.windshieldClear, 0, 1) : 0;
   const held = (p.vx * M.cos(p.yaw) - p.vz * M.sin(p.yaw)) * clearance;
@@ -289,6 +298,7 @@ export function stepPlayerRagdoll(p: PlayerState, world: World, dt: number): boo
       p.vx = p.vy = p.vz = rd.spin = 0;
       p.grounded = true;
     } else if (p.vy < -3.2) {
+      recordCrashHit(rd, 'landing', -p.vy);
       p.vy = -p.vy * 0.32;
       p.vx *= 0.49;
       p.vz *= 0.49;
@@ -308,20 +318,24 @@ export function stepPlayerRagdoll(p: PlayerState, world: World, dt: number): boo
   rd.pitch += (pitch - rd.pitch) * Math.min(1, dt * (rd.ejected ? 21 : 7));
   rd.roll = wrapAngle(rd.roll + rd.spin * dt * (hSpeed > 0.6 ? 1 : 0.2));
   if (p.alive) {
-    const settled = p.grounded && hSpeed < 1.2;
-    const minRecovery = rd.ejected ? 1.12 : 0.8;
-    const maxUnsettled = MOVE.ragdollForceRecoverSeconds + (rd.ejected ? 1.45 : 1.35);
-    if (settled) {
-      rd.timer = Math.min(rd.timer, minRecovery) - dt;
-    } else if (rd.timer > minRecovery || rd.timer <= 0) {
+    const settled = p.grounded && hSpeed < (rd.ejected ? CRASH.still : MOVE.fallStillSpeed);
+    if (rd.ejected) {
+      if (!settled) {
+        rd.timer = CRASH.rest + CRASH.rise;
+        return true;
+      }
+      if (rd.timer >= CRASH.rise) p.vx = p.vz = rd.spin = 0;
       rd.timer -= dt;
+      if (rd.timer > 0) return true;
+    } else {
+      const maxUnsettled = MOVE.ragdollForceRecoverSeconds + MOVE.fallSafetyMargin;
+      if (settled) rd.timer = Math.min(rd.timer, MOVE.fallRise) - dt;
+      else if (rd.timer > MOVE.fallRise || rd.timer <= 0) rd.timer -= dt;
+      if (settled ? rd.timer > 0 : rd.timer > -MOVE.ragdollForceRecoverSeconds && rd.elapsed < maxUnsettled) return true;
     }
-    if ((rd.timer <= 0 && settled) || rd.timer <= -MOVE.ragdollForceRecoverSeconds || (!settled && rd.elapsed >= maxUnsettled)) {
-      p.ragdoll = null;
-      p.vx = 0;
-      p.vz = 0;
-      return false;
-    }
+    p.ragdoll = null;
+    p.vx = p.vz = 0;
+    return false;
   }
   return true;
 }

@@ -15,10 +15,10 @@ import {
   type PursuitTacticsState,
 } from './pursuit-tactics.ts';
 import { roadIndexAt, roadPointAt, roadSample, type Road } from './roads.ts';
-import { exchangeMomentum, obbOverlap, VEHICLES } from './vehicle-contact.ts';
+import { exchangeMomentum, obbOverlap, trafficSlideRetention, VEHICLES } from './vehicle-contact.ts';
 import { responseTarget } from './emergency-traffic.ts';
 import type { RoadUser } from './road-users.ts';
-import { groundHeight, nearestRoadTo, pushOutOfBlocks, type World } from './world.ts';
+import { groundHeight, nearestRoadTo, pushOutOfBlocks, surfaceAt, type World } from './world.ts';
 
 export { obbOverlap } from './vehicle-contact.ts';
 
@@ -121,7 +121,9 @@ export const POLICE = {
   playerHalfLength: VEHICLES.coupe.halfLength,
   copHalfWidth: VEHICLES.cruiser.halfWidth,
   copHalfLength: VEHICLES.cruiser.halfLength,
-  slipDamping: 2.8,
+  impactDrag: 1.75, impactYawDrag: 2.1,
+  wreckDrag: 2.6, wreckYawDrag: 2.4,
+  deployedDrag: 4, deployedYawDrag: 2.6, stallDrag: 3.6,
   patrolRecentering: 1.3,
   hitFrom: 3,
   hardHit: 9,
@@ -458,17 +460,23 @@ function sampleAheadRoad(world: World, car: CarState): AheadRoadPoint | null {
   };
 }
 
-export function coastCruiser(cop: Cop, world: World, dt: number) {
-  cop.shoveTimer = Math.max(0, (cop.shoveTimer ?? 0) - dt);
-  const coast = Math.exp(-1.75 * dt);
-  const yr = (cop.yawRate ?? 0) * Math.exp(-2.1 * dt);
-  cop.yawRate = yr;
-  cop.yaw = wrapAngle(cop.yaw + yr * dt);
-  cop.x += (Math.sin(cop.yaw) * cop.speed + Math.cos(cop.yaw) * cop.slip) * dt;
-  cop.z += (Math.cos(cop.yaw) * cop.speed - Math.sin(cop.yaw) * cop.slip) * dt;
+function slowCruiser(cop: Cop, world: World, dt: number, drag: number, yawDrag?: number): void {
+  if (yawDrag !== undefined) {
+    cop.yawRate = (cop.yawRate ?? 0) * Math.exp(-yawDrag * dt);
+    cop.yaw = wrapAngle(cop.yaw + cop.yawRate * dt);
+  }
+  const speed = Math.hypot(cop.speed, cop.slip);
+  const coast = speed > 0 ? trafficSlideRetention('cruiser', speed, drag, dt, surfaceAt(world, cop.x, cop.z)) : 0;
   cop.speed *= coast;
   cop.slip *= coast;
+  cop.x += (Math.sin(cop.yaw) * cop.speed + Math.cos(cop.yaw) * cop.slip) * dt;
+  cop.z += (Math.cos(cop.yaw) * cop.speed - Math.sin(cop.yaw) * cop.slip) * dt;
   pushCopOutOfBlocks(cop, world);
+}
+
+export function coastCruiser(cop: Cop, world: World, dt: number) {
+  cop.shoveTimer = Math.max(0, (cop.shoveTimer ?? 0) - dt);
+  slowCruiser(cop, world, dt, POLICE.impactDrag, POLICE.impactYawDrag);
 }
 
 export function stepPolice(
@@ -499,24 +507,11 @@ export function stepPolice(
     }
     if (cop.empStallSeconds && cop.empStallSeconds > 0) {
       cop.empStallSeconds = Math.max(0, cop.empStallSeconds - dt);
-      const coast = Math.exp(-3.6 * dt);
-      cop.x += (Math.sin(cop.yaw) * cop.speed + Math.cos(cop.yaw) * cop.slip) * dt;
-      cop.z += (Math.cos(cop.yaw) * cop.speed - Math.sin(cop.yaw) * cop.slip) * dt;
-      cop.speed *= coast;
-      cop.slip *= coast;
-      pushCopOutOfBlocks(cop, world);
+      slowCruiser(cop, world, dt, POLICE.stallDrag);
       continue;
     }
     if (cop.mode === 'wrecked') {
-      const coast = Math.exp(-2.6 * dt);
-      const yr = (cop.yawRate ?? 0) * Math.exp(-2.4 * dt);
-      cop.yawRate = yr;
-      cop.yaw = wrapAngle(cop.yaw + yr * dt);
-      cop.x += (Math.sin(cop.yaw) * cop.speed + Math.cos(cop.yaw) * cop.slip) * dt;
-      cop.z += (Math.cos(cop.yaw) * cop.speed - Math.sin(cop.yaw) * cop.slip) * dt;
-      cop.speed *= coast;
-      cop.slip *= coast;
-      pushCopOutOfBlocks(cop, world);
+      slowCruiser(cop, world, dt, POLICE.wreckDrag, POLICE.wreckYawDrag);
       cop.wreckSeconds += dt;
       continue;
     }
@@ -531,15 +526,7 @@ export function stepPolice(
       }
     }
     if (cop.deployed) {
-      const coast = Math.exp(-4 * dt);
-      const yr = (cop.yawRate ?? 0) * Math.exp(-2.6 * dt);
-      cop.yawRate = yr;
-      cop.yaw = wrapAngle(cop.yaw + yr * dt);
-      cop.x += (Math.sin(cop.yaw) * cop.speed + Math.cos(cop.yaw) * cop.slip) * dt;
-      cop.z += (Math.cos(cop.yaw) * cop.speed - Math.sin(cop.yaw) * cop.slip) * dt;
-      cop.speed *= coast;
-      cop.slip *= coast;
-      pushCopOutOfBlocks(cop, world);
+      slowCruiser(cop, world, dt, POLICE.deployedDrag, POLICE.deployedYawDrag);
       continue;
     }
     if ((cop.shoveTimer ?? 0) > 0) {

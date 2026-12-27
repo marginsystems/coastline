@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { EJECT } from '../../sim/ejection.ts';
 import { clamp, lerp, smoothstep } from '../../sim/math.ts';
-import { VEHICLE_SIM, type Vehicle } from '../../sim/vehicles.ts';
+import { vehicleSeatLayout } from '../../sim/vehicle-catalog.ts';
+import type { Vehicle } from '../../sim/vehicles.ts';
 import { VEHICLES } from '../../sim/world/vehicle-contact.ts';
 import { UNREFLECTED_LAYER } from '../render/reflection.ts';
 
@@ -51,6 +52,7 @@ export function createWindshieldBurst(scene: THREE.Scene, ground: (x: number, z:
     burst(vehicle: Vehicle) {
       const { car, air, kind } = vehicle;
       const shape = VEHICLES[kind];
+      const seat = vehicleSeatLayout(kind);
       const width = shape.halfWidth * PANE.width;
       const depth = shape.halfLength * PANE.rake;
       const rise = shape.height * (PANE.top - PANE.sill);
@@ -68,7 +70,7 @@ export function createWindshieldBurst(scene: THREE.Scene, ground: (x: number, z:
         const u = ((tile % PANE.columns) + 0.5 - sign / 6) / PANE.columns;
         const v = (Math.floor(tile / PANE.columns) + 0.5 - sign / 6) / PANE.rows;
         const x = (2 * u - 1) * width;
-        const offset = x - VEHICLE_SIM.seatLocalX;
+        const offset = x - seat.seatX;
         const spread = Math.hypot(offset, (v - 0.5) * diagonal);
         chip.start.set(x, shape.height * PANE.sill + rise * v, shape.halfLength * PANE.base - depth * v).applyQuaternion(basis);
         chip.start.x += car.x;

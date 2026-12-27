@@ -6,7 +6,7 @@ import { CAR_TUNES, type CarTune } from '../tuning.ts';
 import { STOREFRONT, type Storefront } from './storefront.ts';
 import { breakOnImpact } from './breakables.ts';
 import { dragUnderCar, ROLL_OVER } from './roll-over.ts';
-import { hullReach, VEHICLES, type VehicleKind } from './vehicle-contact.ts';
+import { hullReach, TYRES, VEHICLES, type VehicleKind } from './vehicle-contact.ts';
 import { cafeDeckAt, groundHeight, pushOutOfBlocks, surfaceAt, type Push, type Surface, type World } from './world.ts';
 import { createWheelRide, resetWheelRide, rideCurbs, type WheelRide } from './wheel-ground.ts';
 
@@ -26,12 +26,12 @@ export const DRIVE = {
   gradePull: 9.8,
   gradeFromSpeed: 1.5,
   gravity: 22,
-  earthGravity: 9.81,
+  earthGravity: TYRES.earthGravity,
   airDensity: 1.225,
   wetGrip: 0.81,
   slideCorneringScale: 2.4,
   garageTyreGain: [1.06, 1.12],
-  surfaceGrip: { road: 1, grass: 0.69, sand: 0.66, water: 0.39 },
+  surfaceGrip: TYRES.surfaceGrip,
   suvOffRoadGrip: { grass: 0.94, sand: 0.92 },
   rollingSurface: { road: 1, grass: 2.4, sand: 3.2, water: 4 },
   suvOffRoadRollingScale: 0.52,

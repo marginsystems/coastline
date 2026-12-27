@@ -11,6 +11,7 @@ import {
   stepAckermannBody,
   stepCitizenVehicleDrive,
   stepPredictiveCitizenVehicle,
+  stepWreckedCitizenVehicle,
   type CitizenContactBody,
   type CitizenDriveBody,
   type PredictiveVehicleState,
@@ -23,7 +24,7 @@ import { buildCitizenWorld, type RoutePolyline } from './citizens.ts';
 import { MALIBU } from './malibu.ts';
 import { holdsFast } from './push-geometry.ts';
 import { obbOverlap, VEHICLES } from './vehicle-contact.ts';
-import { buildWorld } from './world.ts';
+import { buildWorld, shoreAt, surfaceAt } from './world.ts';
 import { pushOutOfBlocks } from './world-collision.ts';
 
 function makeRightAngleRoute(): RoutePolyline {
@@ -126,6 +127,26 @@ test('predictive client vehicle steps curved arcs smoothly with zero snap discon
   reconcilePredictiveCitizenVehicle(state, beforeX + 0.6, beforeZ - 0.3, prev.yaw + 0.08, 10, state.vx, state.vz, 0.3, 0.6, false, false, 0.05);
   const after = stepPredictiveCitizenVehicle(state, 0);
   assert.ok(Math.hypot(after.x - beforeX, after.z - beforeZ) < 1e-4, 'reconciliation must preserve exact rendered pose on snapshot frame');
+});
+
+test('a spinning wreck on the beach keeps its world momentum and matches the predictive client', () => {
+  const world = buildWorld(MALIBU);
+  const x = 200, z = shoreAt(world.map, x) - 5;
+  assert.equal(surfaceAt(world, x, z), 'sand');
+  const state: PredictiveVehicleState = {
+    simX: x, simZ: z, simYaw: 0, errX: 0, errZ: 0, errYaw: 0,
+    vx: 1.9, vz: 0, speed: 1.9, steer: 0, yawRate: 1,
+    longAccel: 0, latAccel: 0, shoveTimer: 0, localImpulseGrace: 0, braking: true, wrecked: true,
+  };
+  const body = { ...state, x, z, yaw: 0 };
+  for (let i = 0; i < 45; i++) {
+    stepWreckedCitizenVehicle(body, DT, world);
+    stepPredictiveCitizenVehicle(state, DT, world);
+    assert.equal(state.simX, body.x);
+    assert.equal(state.simZ, body.z);
+    assert.equal(state.speed, body.speed);
+  }
+  assert.equal(state.speed, 0);
 });
 
 test('curb unparking steers forward along an Ackermann arc with near-zero sideways slip', () => {

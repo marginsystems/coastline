@@ -7,9 +7,10 @@ import type {
   World as RapierWorld,
 } from '@dimforge/rapier3d-deterministic-compat';
 import * as THREE from 'three';
+import { DT } from '../../sim/clock.ts';
 import { clamp } from '../../sim/math.ts';
-import { COLLISION_MASKS, DYNAMIC_SUBSTEP_DT, type Physics, type Rapier } from '../../sim/physics.ts';
-import { MOVE, type PlayerState, type RagdollState } from '../../sim/player.ts';
+import { COLLISION_MASKS, DYNAMIC_SUBSTEP_DT, PHYSICS_GROUPS, type Physics, type Rapier } from '../../sim/physics.ts';
+import { clearingWindshield, MOVE, ragdollTravel, type PlayerState, type RagdollState } from '../../sim/player.ts';
 import type { GroundProbe } from './foot-plant.ts';
 import type { ArmsBySide, LimbBones } from './ik.ts';
 
@@ -23,10 +24,14 @@ export const RAGDOLL = {
   angularDampingGround: 2.35,
   friction: 0.85,
   restitution: 0.08,
+  crashRestitution: 0.24,
   solverIterations: 6,
   pelvisFollowAir: 1.8,
   pelvisFollowGround: 2.5,
-  maxPelvisDrift: 1.4,
+  maxPelvisDrift: 0.42,
+  pullFrequency: 9,
+  pullLimit: 85,
+  impactShare: 0.7,
   impactDetectDelta: 2.5,
   minKneeFlex: 0.06,
   maxKneeFlex: 2.02,
@@ -38,10 +43,27 @@ export const RAGDOLL = {
   maxSpineTwist: 0.56,
   maxNeckBend: 0.58,
   maxNeckTwist: 0.68,
-  maxHipCone: 1.28,
+  maxHipCone: 1.16,
   maxHipTwist: 0.34,
-  maxShoulderCone: 1.62,
-  maxShoulderTwist: 0.85,
+  maxShoulderCone: 1.44,
+  maxShoulderTwist: 0.74,
+  spineStiffness: 25,
+  spineDamping: 3,
+  neckStiffness: 26,
+  neckDamping: 3.5,
+  hipStiffness: 20,
+  hipDampingAir: 2.1,
+  hipDampingGround: 3,
+  shoulderStiffness: 17,
+  shoulderDampingAir: 2.4,
+  shoulderDampingGround: 3.8,
+  crashYawRate: 0.08,
+  crashYawMin: 0.6,
+  crashYawMax: 1.6,
+  crashThigh: [-0.37, -0.08],
+  crashKnee: [1.63, 1.31],
+  limitReturnRate: 7.5,
+  maxAngularImpulse: 0.32,
   floorProbeLift: 0.55,
   maxFloorStep: 0.72,
   pelvisRadius: 0.115,
@@ -155,6 +177,12 @@ const conePSide = new THREE.Vector3();
 const coneCSide = new THREE.Vector3();
 const coneTwistCross = new THREE.Vector3();
 const localLeft = new THREE.Vector3(1, 0, 0);
+const swing = new THREE.Quaternion();
+const relativeSpin = new THREE.Vector3();
+const angularChange = new THREE.Vector3();
+const parentInertia = new RAPIER.SdpMatrix3(new Float32Array(6));
+const childInertia = new RAPIER.SdpMatrix3(new Float32Array(6));
+const jointInertia = new THREE.Matrix3();
 
 export function enforceSphericalCone(
   parent: RapierRigidBody,
@@ -174,62 +202,44 @@ export function enforceSphericalCone(
 
   conePAxis.copy(parentAxisLocal).applyQuaternion(coneParentQ).normalize();
   coneCAxis.copy(childAxisLocal).applyQuaternion(coneChildQ).normalize();
-  const angle = Math.acos(clamp(conePAxis.dot(coneCAxis), -1, 1));
-
   const pav = parent.angvel();
   const cav = child.angvel();
-  const rwx = cav.x - pav.x;
-  const rwy = cav.y - pav.y;
-  const rwz = cav.z - pav.z;
+  relativeSpin.set(cav.x - pav.x, cav.y - pav.y, cav.z - pav.z);
+  angularChange.copy(relativeSpin).multiplyScalar(-Math.min(1, damping * subDt));
 
-  let tx = -rwx * damping;
-  let ty = -rwy * damping;
-  let tz = -rwz * damping;
-
-  if (angle > maxCone) {
-    coneCross.crossVectors(coneCAxis, conePAxis);
-    const axisLen = coneCross.length();
-    if (axisLen > 1e-5) {
-      coneCross.multiplyScalar(1 / axisLen);
-      const mag = (angle - maxCone) * stiffness;
-      tx += coneCross.x * mag;
-      ty += coneCross.y * mag;
-      tz += coneCross.z * mag;
-      const outVel = -(rwx * coneCross.x + rwy * coneCross.y + rwz * coneCross.z);
-      if (outVel > 0) {
-        const brake = (outVel * 0.65) / subDt;
-        tx += coneCross.x * brake;
-        ty += coneCross.y * brake;
-        tz += coneCross.z * brake;
-      }
-    }
+  const angle = Math.acos(clamp(conePAxis.dot(coneCAxis), -1, 1));
+  coneCross.crossVectors(coneCAxis, conePAxis);
+  if (coneCross.lengthSq() > 1e-8) {
+    coneCross.normalize();
+    stopAtLimit(coneCross, angle - maxCone, stiffness, subDt);
   }
 
-  conePSide.copy(localLeft).applyQuaternion(coneParentQ);
-  conePSide.addScaledVector(coneCAxis, -conePSide.dot(coneCAxis));
+  swing.setFromUnitVectors(conePAxis, coneCAxis);
+  conePSide.copy(localLeft).applyQuaternion(coneParentQ).applyQuaternion(swing);
+  conePSide.addScaledVector(coneCAxis, -conePSide.dot(coneCAxis)).normalize();
   coneCSide.copy(localLeft).applyQuaternion(coneChildQ);
-  coneCSide.addScaledVector(coneCAxis, -coneCSide.dot(coneCAxis));
-  if (conePSide.lengthSq() > 1e-4 && coneCSide.lengthSq() > 1e-4) {
-    conePSide.normalize();
-    coneCSide.normalize();
-    const twistDot = clamp(conePSide.dot(coneCSide), -1, 1);
-    coneTwistCross.crossVectors(coneCSide, conePSide);
-    const signedTwist = Math.atan2(coneTwistCross.dot(coneCAxis), twistDot);
-    if (Math.abs(signedTwist) > maxTwist) {
-      const twistMag = Math.sign(signedTwist) * (Math.abs(signedTwist) - maxTwist) * stiffness * 0.85;
-      tx += coneCAxis.x * twistMag;
-      ty += coneCAxis.y * twistMag;
-      tz += coneCAxis.z * twistMag;
-    }
-  }
+  coneTwistCross.crossVectors(coneCSide, conePSide);
+  const twist = Math.atan2(coneTwistCross.dot(coneCAxis), clamp(conePSide.dot(coneCSide), -1, 1));
+  if (twist < 0) coneCAxis.negate();
+  stopAtLimit(coneCAxis, Math.abs(twist) - maxTwist, stiffness, subDt);
+  if (angularChange.lengthSq() < 1e-9) return;
 
-  const scale = clamp(child.mass() * 0.045, 0.06, 0.9) * subDt;
-  const maxImp = child.mass() * 0.35;
-  const ix = clamp(tx * scale, -maxImp, maxImp);
-  const iy = clamp(ty * scale, -maxImp, maxImp);
-  const iz = clamp(tz * scale, -maxImp, maxImp);
-  child.applyTorqueImpulse({ x: ix, y: iy, z: iz }, true);
-  parent.applyTorqueImpulse({ x: -ix * 0.45, y: -iy * 0.45, z: -iz * 0.45 }, true);
+  const a = parent.effectiveWorldInvInertia(parentInertia);
+  const b = child.effectiveWorldInvInertia(childInertia);
+  jointInertia.set(
+    a.m11 + b.m11, a.m12 + b.m12, a.m13 + b.m13,
+    a.m12 + b.m12, a.m22 + b.m22, a.m23 + b.m23,
+    a.m13 + b.m13, a.m23 + b.m23, a.m33 + b.m33,
+  ).invert();
+  const impulse = angularChange.applyMatrix3(jointInertia).clampLength(0, child.mass() * RAGDOLL.maxAngularImpulse);
+  child.applyTorqueImpulse(impulse, true);
+  parent.applyTorqueImpulse(impulse.negate(), true);
+}
+
+function stopAtLimit(axis: THREE.Vector3, excess: number, stiffness: number, dt: number) {
+  const target = excess < 0 ? excess / dt : Math.min(RAGDOLL.limitReturnRate, excess * stiffness);
+  const predicted = relativeSpin.dot(axis) + angularChange.dot(axis);
+  if (predicted < target) angularChange.addScaledVector(axis, target - predicted);
 }
 
 export function spawnRapierRagdoll(
@@ -250,7 +260,7 @@ export function spawnRapierRagdoll(
   const fx = Math.sin(yaw), fz = Math.cos(yaw);
   const lx = Math.cos(yaw), lz = -Math.sin(yaw);
   const speed = Math.hypot(p.vx, p.vz);
-  const baseFloor = probeRagdollGround(ground, p.x, p.y, p.z, p.y);
+  const baseFloor = clearingWindshield(rd) ? p.y : probeRagdollGround(ground, p.x, p.y, p.z, p.y);
   const settledInit = !seated && p.grounded && rd.elapsed > 0.25 && speed < 1.5;
 
   const asym = rd.spin >= 0 ? 1 : -1;
@@ -290,14 +300,17 @@ export function spawnRapierRagdoll(
   const sweepAxisX = hDirZ;
   const sweepAxisZ = -hDirX;
   const tumblePitch = seated ? clamp(speed * RAGDOLL.seatedTumbleRate, RAGDOLL.seatedTumbleMin, RAGDOLL.seatedTumbleMax) : settledInit ? 0 : rd.ejected ? clamp(speed * 0.22, 2.0, 4.2) : -clamp(speed * 0.26, 2.2, 4.2);
-  const spinYaw = settledInit ? 0 : rd.ejected ? asym * clamp(speed * 0.16, 1.2, 2.6) : clamp(rd.spin * 0.45, -3.2, 3.2);
+  const spinYaw = settledInit ? 0 : rd.ejected
+    ? asym * clamp(speed * RAGDOLL.crashYawRate, RAGDOLL.crashYawMin, RAGDOLL.crashYawMax)
+    : clamp(rd.spin * 0.45, -3.2, 3.2);
   const rollSpin = settledInit ? 0 : asym * clamp(speed * 0.12, 0.8, 2.2);
   const initWx = (impactSweep ? sweepAxisX : sideAxis.x) * tumblePitch + upAxis.x * spinYaw + fwdAxis.x * rollSpin;
   const initWy = (impactSweep ? 0 : sideAxis.y) * tumblePitch + upAxis.y * spinYaw + fwdAxis.y * rollSpin;
   const initWz = (impactSweep ? sweepAxisZ : sideAxis.z) * tumblePitch + upAxis.z * spinYaw + fwdAxis.z * rollSpin;
-  const v0x = settledInit ? 0 : p.vx;
+  const travel = rd.ejected ? ragdollTravel(p, Math.max(DT, rd.elapsed)) : p;
+  const v0x = settledInit ? 0 : travel.vx;
   const v0y = settledInit ? 0 : p.vy;
-  const v0z = settledInit ? 0 : p.vz;
+  const v0z = settledInit ? 0 : travel.vz;
 
   const makeBody = (
     pos: THREE.Vector3,
@@ -326,8 +339,9 @@ export function spawnRapierRagdoll(
       colDesc
         .setMass(mass)
         .setFriction(RAGDOLL.friction)
-        .setRestitution(RAGDOLL.restitution)
-        .setCollisionGroups(COLLISION_MASKS.RAGDOLL),
+        .setRestitution(rd.ejected ? RAGDOLL.crashRestitution : RAGDOLL.restitution)
+        .setRestitutionCombineRule(rd.ejected ? R.CoefficientCombineRule.Max : R.CoefficientCombineRule.Average)
+        .setCollisionGroups(rd.ejected ? COLLISION_MASKS.RAGDOLL | PHYSICS_GROUPS.RAGDOLL : COLLISION_MASKS.RAGDOLL),
       body,
     );
     if (useShared && physics) physics.registerDynamicBody(body);
@@ -388,9 +402,8 @@ export function spawnRapierRagdoll(
       { x: 0, y: lowerLen * 0.5, z: 0 },
       { x: hingeVec.x, y: hingeVec.y, z: hingeVec.z },
     );
-    revData.limitsEnabled = true;
-    revData.limits = [minLimit, maxLimit];
     const midJoint = world.createImpulseJoint(revData, upper, lower, true) as RevoluteImpulseJoint;
+    midJoint.setLimits(minLimit, maxLimit);
     midJoint.setContactsEnabled(false);
     midJoint.configureMotorVelocity(0, motorDamp);
 
@@ -412,10 +425,10 @@ export function spawnRapierRagdoll(
   const armUpperFlexR = seated ? RAGDOLL.seatedArmFlex : rd.ejected ? (asym > 0 ? -0.18 : -1.15) : (asym > 0 ? -0.12 : -0.58);
   const armLowerFlexL = seated ? RAGDOLL.seatedElbowFlex : rd.ejected ? (asym > 0 ? 0.85 : 0.38) : 0.45;
   const armLowerFlexR = seated ? RAGDOLL.seatedElbowFlex : rd.ejected ? (asym > 0 ? 0.38 : 0.85) : 0.65;
-  const legUpperFlexL = seated ? RAGDOLL.seatedThighFlex : rd.ejected ? (asym > 0 ? -0.68 : 0.08) : (asym > 0 ? -0.35 : 0.06);
-  const legUpperFlexR = seated ? RAGDOLL.seatedThighFlex : rd.ejected ? (asym > 0 ? 0.08 : -0.68) : (asym > 0 ? 0.06 : -0.35);
-  const legLowerFlexL = seated ? RAGDOLL.seatedKneeFlex : rd.ejected ? (asym > 0 ? 0.96 : 0.32) : 0.48;
-  const legLowerFlexR = seated ? RAGDOLL.seatedKneeFlex : rd.ejected ? (asym > 0 ? 0.32 : 0.96) : 0.26;
+  const legUpperFlexL = seated ? RAGDOLL.seatedThighFlex : rd.ejected ? RAGDOLL.crashThigh[asym > 0 ? 0 : 1] : (asym > 0 ? -0.35 : 0.06);
+  const legUpperFlexR = seated ? RAGDOLL.seatedThighFlex : rd.ejected ? RAGDOLL.crashThigh[asym > 0 ? 1 : 0] : (asym > 0 ? 0.06 : -0.35);
+  const legLowerFlexL = seated ? RAGDOLL.seatedKneeFlex : rd.ejected ? RAGDOLL.crashKnee[asym > 0 ? 0 : 1] : 0.48;
+  const legLowerFlexR = seated ? RAGDOLL.seatedKneeFlex : rd.ejected ? RAGDOLL.crashKnee[asym > 0 ? 1 : 0] : 0.26;
 
   const armL = buildLimb(
     chestBody, { x: rest.shoulderHalf, y: -rest.shoulderDrop, z: 0 },
@@ -451,15 +464,6 @@ export function spawnRapierRagdoll(
     legR.upper.setLinvel({ x: v0x * 1.18, y: v0y + 0.9, z: v0z * 1.18 }, true);
     legL.lower.setLinvel({ x: v0x * 1.32, y: v0y + 2.0, z: v0z * 1.32 }, true);
     legR.lower.setLinvel({ x: v0x * 1.24, y: v0y + 1.3, z: v0z * 1.24 }, true);
-  } else if (rd.ejected && !settledInit) {
-    const alv = armL.lower.linvel();
-    const arv = armR.lower.linvel();
-    const llv = legL.lower.linvel();
-    const lrv = legR.lower.linvel();
-    armL.lower.setLinvel({ x: alv.x + sideAxis.x * 2.1 * asym, y: alv.y + 1.4, z: alv.z + sideAxis.z * 2.1 * asym }, true);
-    armR.lower.setLinvel({ x: arv.x - sideAxis.x * 1.8 * asym, y: arv.y - 0.8, z: arv.z - sideAxis.z * 1.8 * asym }, true);
-    legL.lower.setLinvel({ x: llv.x, y: llv.y - 1.3, z: llv.z }, true);
-    legR.lower.setLinvel({ x: lrv.x, y: lrv.y + 0.8, z: lrv.z }, true);
   }
 
   let floorCollider: RapierCollider | null = null;

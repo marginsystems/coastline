@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { DT } from '../../sim/clock.ts';
 import { clamp } from '../../sim/math.ts';
 import type { Physics } from '../../sim/physics.ts';
-import { MOVE, type PlayerState, type RagdollState } from '../../sim/player.ts';
+import { clearingWindshield, MOVE, ragdollTravel, type PlayerState, type RagdollState } from '../../sim/player.ts';
 import { legOf, type GroundProbe } from './foot-plant.ts';
 import { parentWorldQuaternionInverse, twoBoneIK, type ArmsBySide, type LimbBones } from './ik.ts';
 import {
@@ -26,6 +26,14 @@ export interface ObstaclePushResult {
 }
 
 export type ObstacleProbe = (x: number, y: number, z: number, radius: number, ignoreVehicleId?: number) => ObstaclePushResult | null;
+
+function interpolateSubsteps(a: number, mid: number, b: number, alpha: number) {
+  const left = mid - a, right = b - mid;
+  const tangent = left * right > 0 ? 2 * left * right / (left + right) : 0;
+  const t = 2 * alpha;
+  if (t < 1) return a + left * t + (tangent - left) * t * t * (t - 1);
+  return mid + right * (t - 1) + (tangent - right) * (t - 1) * (t - 2) * (t - 2);
+}
 
 export interface ArticulatedRagdoll {
   step(
@@ -86,8 +94,11 @@ export function createRagdollPhysics(model: THREE.Object3D, arms: ArmsBySide | n
   let ignoredVehicleId: number | null = null;
   let lastVx = 0, lastVy = 0, lastVz = 0;
   let hasPrevSnapshot = false;
+  let hasMidSnapshot = false;
   const prevPos = Array.from({ length: 11 }, () => new THREE.Vector3());
   const prevRot = Array.from({ length: 11 }, () => new THREE.Quaternion());
+  const midPos: THREE.Vector3[] = [];
+  const midRot: THREE.Quaternion[] = [];
   const interpPos = Array.from({ length: 11 }, () => new THREE.Vector3());
   const interpRot = Array.from({ length: 11 }, () => new THREE.Quaternion());
   const backAxis = new THREE.Vector3();
@@ -124,8 +135,8 @@ export function createRagdollPhysics(model: THREE.Object3D, arms: ArmsBySide | n
   const qSpin = new THREE.Quaternion();
   const chestSide = new THREE.Vector3();
   const blendSide = new THREE.Vector3();
-  const localHipAxisL = new THREE.Vector3(0.14, -0.92, 0.36).normalize();
-  const localHipAxisR = new THREE.Vector3(-0.14, -0.92, 0.36).normalize();
+  const localHipAxisL = new THREE.Vector3(0.14, -0.84, 0.54).normalize();
+  const localHipAxisR = new THREE.Vector3(-0.14, -0.84, 0.54).normalize();
   const localShoulderAxisL = new THREE.Vector3(0.62, -0.68, 0.38).normalize();
   const localShoulderAxisR = new THREE.Vector3(-0.62, -0.68, 0.38).normalize();
   const localUp = new THREE.Vector3(0, 1, 0);
@@ -144,7 +155,7 @@ export function createRagdollPhysics(model: THREE.Object3D, arms: ArmsBySide | n
   let seatedSpawn = false;
 
   function syncIgnoredVehicle(physics: Physics | null, rd: RagdollState): void {
-    const clearing = rd.ejected ? rd.elapsed < MOVE.windshieldClear : seatedSpawn && rd.elapsed < RAGDOLL.seatedClearSeconds;
+    const clearing = rd.ejected ? clearingWindshield(rd) : seatedSpawn && rd.elapsed < RAGDOLL.seatedClearSeconds;
     const wantId = physics && !physics.disposed && clearing && rd.source !== undefined
       ? rd.source
       : null;
@@ -178,11 +189,11 @@ export function createRagdollPhysics(model: THREE.Object3D, arms: ArmsBySide | n
     }
   }
 
-  function snapshotBodies(curRig: RapierRagdollBodies): void {
+  function snapshotBodies(curRig: RapierRagdollBodies, midpoint = false): void {
     for (let i = 0; i < curRig.all.length; i++) {
       const b = curRig.all[i];
-      const pp = prevPos[i];
-      const pr = prevRot[i];
+      const pp = midpoint ? midPos[i] ??= new THREE.Vector3() : prevPos[i];
+      const pr = midpoint ? midRot[i] ??= new THREE.Quaternion() : prevRot[i];
       if (!b || !pp || !pr || !b.isValid()) continue;
       const t = b.translation();
       const r = b.rotation();
@@ -190,6 +201,7 @@ export function createRagdollPhysics(model: THREE.Object3D, arms: ArmsBySide | n
       pr.set(r.x, r.y, r.z, r.w);
     }
     hasPrevSnapshot = true;
+    hasMidSnapshot = midpoint;
   }
 
   function seedInitialSnapshot(curRig: RapierRagdollBodies, p: PlayerState, rd: RagdollState): void {
@@ -259,7 +271,7 @@ export function createRagdollPhysics(model: THREE.Object3D, arms: ArmsBySide | n
         [curRig.head, RAGDOLL.headRadius + 0.14],
         [curRig.shinL, RAGDOLL.shinRadius + 0.14],
       ];
-      const ignoreVeh = rd.ejected && rd.elapsed < MOVE.windshieldClear ? rd.source : undefined;
+      const ignoreVeh = clearingWindshield(rd) ? rd.source : undefined;
       for (const [body, rad] of probes) {
         if (used >= curRig.wallColliders.length) break;
         const t = body.translation();
@@ -286,14 +298,15 @@ export function createRagdollPhysics(model: THREE.Object3D, arms: ArmsBySide | n
     const p = latestPlayer;
     const rd = latestRd;
     if (!curRig || !p || !rd || !curRig.pelvis.isValid()) return;
-    if (substepIndex === 0 && !curRig.ownedWorld) snapshotBodies(curRig);
+    if (!curRig.ownedWorld) snapshotBodies(curRig, substepIndex > 0);
 
     syncIgnoredVehicle(curRig.physics, rd);
     if (curRig.ownedWorld) syncStandaloneColliders(curRig, p, rd);
+    if (substepIndex === 0) matchImpact(curRig, p);
 
     const pt = curRig.pelvis.translation();
     const plv = curRig.pelvis.linvel();
-    const simFloor = probeRagdollGround(latestGround, pt.x, Math.max(p.y, pt.y), pt.z, p.y);
+    const simFloor = clearingWindshield(rd) ? -Infinity : probeRagdollGround(latestGround, pt.x, Math.max(p.y, pt.y), pt.z, p.grounded ? p.y : -Infinity);
     const bodyGrounded = p.grounded || pt.y <= simFloor + 0.36;
     const linDamp = bodyGrounded ? RAGDOLL.linearDampingGround : RAGDOLL.linearDampingAir;
     const angDamp = bodyGrounded ? RAGDOLL.angularDampingGround : RAGDOLL.angularDampingAir;
@@ -328,30 +341,65 @@ export function createRagdollPhysics(model: THREE.Object3D, arms: ArmsBySide | n
       true,
     );
 
-    const driftY = p.grounded || (dy < 0 && !curRig.ownedWorld) ? 0 : -dy;
-    const driftLen = Math.hypot(-dx, driftY, -dz);
+    const driftY = p.grounded || (dy < 0 && !curRig.ownedWorld) ? 0 : dy;
+    const driftLen = Math.hypot(dx, driftY, dz);
     if (driftLen > RAGDOLL.maxPelvisDrift) {
-      const pull = (driftLen - RAGDOLL.maxPelvisDrift) / driftLen;
-      const sx = dx * pull;
-      const sy = (p.grounded ? (pt.y < simFloor + 0.06 ? simFloor + RAGDOLL.pelvisRadius - pt.y : 0) : (dy < 0 && !curRig.ownedWorld ? 0 : dy)) * pull;
-      const sz = dz * pull;
-      for (const b of curRig.all) {
-        const bt = b.translation();
-        b.setTranslation({ x: bt.x + sx, y: bt.y + sy, z: bt.z + sz }, true);
-      }
+      const w = RAGDOLL.pullFrequency;
+      const pull = w * w * (1 - RAGDOLL.maxPelvisDrift / driftLen);
+      delta.set(dx * pull + 2 * w * (p.vx - plv.x),
+        driftY ? driftY * pull + 2 * w * (p.vy - plv.y) : 0,
+        dz * pull + 2 * w * (p.vz - plv.z));
+      delta.clampLength(0, RAGDOLL.pullLimit).multiplyScalar(subDt);
+      for (const b of curRig.all) b.applyImpulse(tmp.copy(delta).multiplyScalar(b.mass()), true);
     }
 
-    const hipStiff = bodyGrounded ? 1.8 : 9.0;
-    const hipDamp = bodyGrounded ? 0.7 : 2.1;
-    const hipCone = bodyGrounded ? 1.45 : RAGDOLL.maxHipCone;
-    const hipAxisL = bodyGrounded ? localDown : localHipAxisL;
-    const hipAxisR = bodyGrounded ? localDown : localHipAxisR;
-    enforceSphericalCone(curRig.pelvis, curRig.chest, localUp, localUp, RAGDOLL.maxSpineBend, RAGDOLL.maxSpineTwist, 18, 2.8, subDt);
-    enforceSphericalCone(curRig.chest, curRig.head, localUp, localUp, RAGDOLL.maxNeckBend, RAGDOLL.maxNeckTwist, 14, 2.4, subDt);
-    enforceSphericalCone(curRig.pelvis, curRig.thighL, hipAxisL, localDown, hipCone, RAGDOLL.maxHipTwist, hipStiff, hipDamp, subDt);
-    enforceSphericalCone(curRig.pelvis, curRig.thighR, hipAxisR, localDown, hipCone, RAGDOLL.maxHipTwist, hipStiff, hipDamp, subDt);
-    enforceSphericalCone(curRig.chest, curRig.upperArmL, localShoulderAxisL, localDown, RAGDOLL.maxShoulderCone, RAGDOLL.maxShoulderTwist, bodyGrounded ? 2.2 : 7.0, 1.8, subDt);
-    enforceSphericalCone(curRig.chest, curRig.upperArmR, localShoulderAxisR, localDown, RAGDOLL.maxShoulderCone, RAGDOLL.maxShoulderTwist, bodyGrounded ? 2.2 : 7.0, 1.8, subDt);
+    const hipDamping = bodyGrounded ? RAGDOLL.hipDampingGround : RAGDOLL.hipDampingAir;
+    const shoulderDamping = bodyGrounded ? RAGDOLL.shoulderDampingGround : RAGDOLL.shoulderDampingAir;
+    enforceSphericalCone(curRig.pelvis, curRig.chest, localUp, localUp,
+      RAGDOLL.maxSpineBend, RAGDOLL.maxSpineTwist, RAGDOLL.spineStiffness, RAGDOLL.spineDamping, subDt);
+    enforceSphericalCone(curRig.chest, curRig.head, localUp, localUp,
+      RAGDOLL.maxNeckBend, RAGDOLL.maxNeckTwist, RAGDOLL.neckStiffness, RAGDOLL.neckDamping, subDt);
+    enforceSphericalCone(curRig.pelvis, curRig.thighL, localHipAxisL, localDown,
+      RAGDOLL.maxHipCone, RAGDOLL.maxHipTwist, RAGDOLL.hipStiffness, hipDamping, subDt);
+    enforceSphericalCone(curRig.pelvis, curRig.thighR, localHipAxisR, localDown,
+      RAGDOLL.maxHipCone, RAGDOLL.maxHipTwist, RAGDOLL.hipStiffness, hipDamping, subDt);
+    enforceSphericalCone(curRig.chest, curRig.upperArmL, localShoulderAxisL, localDown,
+      RAGDOLL.maxShoulderCone, RAGDOLL.maxShoulderTwist, RAGDOLL.shoulderStiffness, shoulderDamping, subDt);
+    enforceSphericalCone(curRig.chest, curRig.upperArmR, localShoulderAxisR, localDown,
+      RAGDOLL.maxShoulderCone, RAGDOLL.maxShoulderTwist, RAGDOLL.shoulderStiffness, shoulderDamping, subDt);
+  }
+
+  function matchImpact(curRig: RapierRagdollBodies, p: PlayerState): void {
+    const rd = p.ragdoll;
+    const releasing = rd?.ejected && rd.elapsed < MOVE.windshieldClear + DT;
+    const travel = releasing ? ragdollTravel(p, Math.max(DT, rd.elapsed)) : p;
+    delta.set(travel.vx - lastVx, p.vy - lastVy, travel.vz - lastVz);
+    lastVx = travel.vx;
+    lastVy = p.vy;
+    lastVz = travel.vz;
+    const speed = delta.length();
+    if (speed < RAGDOLL.impactDetectDelta) {
+      if (releasing) {
+        delta.y = 0;
+        for (const b of curRig.all) b.applyImpulse(tmp.copy(delta).multiplyScalar(b.mass()), true);
+      }
+      return;
+    }
+    delta.divideScalar(speed);
+    let mass = 0;
+    tmp.set(0, 0, 0);
+    for (const b of curRig.all) {
+      const m = b.mass();
+      const v = b.linvel();
+      tmp.addScaledVector(tmp2.set(v.x, v.y, v.z), m);
+      mass += m;
+    }
+    if (mass <= 0) return;
+    const target = tmp2.set(travel.vx, p.vy, travel.vz).dot(delta);
+    const deficit = clamp(target - tmp.dot(delta) / mass, 0, speed);
+    if (deficit <= 0) return;
+    delta.multiplyScalar(deficit * RAGDOLL.impactShare);
+    for (const b of curRig.all) b.applyImpulse(tmp.copy(delta).multiplyScalar(b.mass()), true);
   }
 
   function applyBoneWorld(bone: THREE.Bone, desiredWorld: THREE.Quaternion, weight: number): void {
@@ -424,9 +472,10 @@ export function createRagdollPhysics(model: THREE.Object3D, arms: ArmsBySide | n
         seatedSpawn = seated !== null;
         rig = spawnRapierRagdoll(rest, controlPlayer, controlRd, ground, validPhysics, applySubstepControl, seated);
         seedInitialSnapshot(rig, controlPlayer, controlRd);
-        lastVx = controlPlayer.vx;
+        const travel = controlRd.ejected ? ragdollTravel(controlPlayer, Math.max(DT, controlRd.elapsed)) : controlPlayer;
+        lastVx = travel.vx;
         lastVy = controlPlayer.vy;
-        lastVz = controlPlayer.vz;
+        lastVz = travel.vz;
       }
       syncIgnoredVehicle(validPhysics, controlRd);
 
@@ -434,26 +483,6 @@ export function createRagdollPhysics(model: THREE.Object3D, arms: ArmsBySide | n
       if (!curRig || !curRig.pelvis.isValid()) return;
 
       const safeDt = clamp(dt, 0, 0.06);
-      if (!first && safeDt > 1e-4) {
-        const dvx = controlPlayer.vx - lastVx;
-        const dvy = (controlPlayer.vy - lastVy) + MOVE.gravity * safeDt;
-        const dvz = controlPlayer.vz - lastVz;
-        const dvMag = Math.hypot(dvx, dvy, dvz);
-        if (dvMag > RAGDOLL.impactDetectDelta) {
-          const pt = curRig.pelvis.translation();
-          const nx = dvx / dvMag, ny = dvy / dvMag, nz = dvz / dvMag;
-          for (const b of curRig.all) {
-            const bt = b.translation();
-            const rel = (bt.x - pt.x) * nx + (bt.y - pt.y) * ny + (bt.z - pt.z) * nz;
-            const share = clamp(0.6 - rel * 0.35, 0.15, 0.95) * b.mass();
-            b.applyImpulse({ x: dvx * share, y: dvy * share, z: dvz * share }, true);
-          }
-        }
-        lastVx = controlPlayer.vx;
-        lastVy = controlPlayer.vy;
-        lastVz = controlPlayer.vz;
-      }
-
       if (curRig.ownedWorld && safeDt > 1e-5) {
         const substeps = Math.max(1, Math.min(RAGDOLL.maxSubsteps, Math.ceil(safeDt / RAGDOLL.substep)));
         const h = safeDt / substeps;
@@ -469,6 +498,7 @@ export function createRagdollPhysics(model: THREE.Object3D, arms: ArmsBySide | n
         const b = curRig.all[i];
         const ip = interpPos[i];
         const ir = interpRot[i];
+        const m = midPos[i], q = midRot[i];
         const pp = prevPos[i];
         const pr = prevRot[i];
         if (!b || !ip || !ir || !pp || !pr || !b.isValid()) continue;
@@ -477,6 +507,11 @@ export function createRagdollPhysics(model: THREE.Object3D, arms: ArmsBySide | n
         if (blend >= 0.999) {
           ip.set(bt.x, bt.y, bt.z);
           ir.set(br.x, br.y, br.z, br.w);
+        } else if (hasMidSnapshot && m && q) {
+          ip.set(interpolateSubsteps(pp.x, m.x, bt.x, blend),
+            interpolateSubsteps(pp.y, m.y, bt.y, blend), interpolateSubsteps(pp.z, m.z, bt.z, blend));
+          if (blend < 0.5) ir.copy(pr).slerp(q, blend * 2);
+          else ir.copy(q).slerp(qCurr.set(br.x, br.y, br.z, br.w), blend * 2 - 1);
         } else {
           ip.copy(pp).lerp(tmp.set(bt.x, bt.y, bt.z), blend);
           ir.copy(pr).slerp(qCurr.set(br.x, br.y, br.z, br.w), blend);

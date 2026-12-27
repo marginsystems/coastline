@@ -14,7 +14,8 @@ const registry = buildCitizenWorld(world);
 function setup() {
   const falls = new Map<number, CitizenWalkerFall>(), taken = new Set<number>();
   const offers = createCitizenOffers(world.map, {
-    registry, falls, flinches: new Map(), taken, groundY: () => 0.16, seatY: () => 0.3, hasVehicle: () => true, dogOf: () => null,
+    registry, falls, flinches: new Map(), taken, groundY: () => 0.16, hasVehicle: () => true, dogOf: () => null,
+    vehicleRig: () => ({ y: 0.3, pitch: 0.08, roll: -0.09 }),
   });
   const collect = (citizens: OfferedCitizen[], evicted: Parameters<typeof offers.offer>[5] = []) => {
     const seen: { pose: CoastalPose; seed: number; style: string; key: number }[] = [];
@@ -39,6 +40,12 @@ test('a citizen looks the same on foot, at the wheel and after losing the car', 
   assert.equal(walker.style, 'street');
   assert.equal(driver.style, 'driver');
   assert.equal(driver.pose.y, 0.3);
+  assert.equal(driver.pose.vehicleKind, 'sedan');
+  assert.equal(driver.pose.pitch, 0.08);
+  assert.equal(driver.pose.roll, -0.09);
+  assert.equal(loser.pose.vehicleKind, undefined);
+  assert.equal(loser.pose.pitch, 0);
+  assert.equal(loser.pose.roll, 0);
   for (const seen of [walker, driver, loser]) {
     assert.equal(seen.pose.look, offers.looks[3]);
     assert.equal(seen.seed, registry.citizens[3]?.seed);

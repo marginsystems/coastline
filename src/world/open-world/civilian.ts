@@ -1,5 +1,4 @@
 import { MOTION_DATA } from '../../../sim/motion-data.ts';
-import { carLocalToWorld, VEHICLE_SIM } from '../../../sim/vehicles.ts';
 import { measureFor } from '../../character/motion-library.ts';
 import { choice, PLAYER_CUTS, styleFeatures } from '../../character/appearance.ts';
 import * as THREE from 'three';
@@ -9,7 +8,7 @@ import { createEyelids } from '../../character/eyelids.ts';
 import { createRoomFill } from '../../character/room-fill.ts';
 import { makeCharacterReadable } from '../../character/surface.ts';
 import { loadCharacterAssets, type CharacterAssets, type LoadedGltf } from '../../character/character-assets.ts';
-import { CABIN, createCabinPose } from '../../character/cabin-pose.ts';
+import { CABIN, createCabinPose, seatPoseOnVehicle, type CabinVehicle } from '../../character/cabin-pose.ts';
 import type { Physics } from '../../../sim/physics.ts';
 import type { CitizenBody } from '../../../sim/world/citizens.ts';
 import type { GroundProbe } from '../../character/foot-plant.ts';
@@ -232,6 +231,7 @@ function createCivilian(cast: Cast, frame: Frame) {
   const point = new THREE.Vector3(), pole = new THREE.Vector3(), centre = new THREE.Vector3();
   const angle = new THREE.Quaternion(), inverse = new THREE.Quaternion(), axis = new THREE.Vector3(0, 1, 0);
   let lastSeed = -1, lastStyle: CivilianStyle | undefined, lastLook: CitizenLook | undefined, sampled = -Infinity;
+  let lastVehicleKind: CoastalPose['vehicleKind'];
   function dress(packed: number, style: CivilianStyle, look?: CitizenLook) {
     const haircut = choice(cast.modular ? CAST[frame] : PLAYER_CUTS, packed >>> 6);
     const medical = style === 'doctor' || style === 'nurse';
@@ -280,7 +280,7 @@ function createCivilian(cast: Cast, frame: Frame) {
         insignia.scope.visible = style === 'doctor';
       }
       const { look } = ped, accessory = ped.accessory ?? null;
-      const changed = lastSeed !== packed || lastStyle !== style || lastLook !== look;
+      const changed = lastSeed !== packed || lastStyle !== style || lastLook !== look || lastVehicleKind !== ped.vehicleKind;
       const driving = style === 'driver';
       if (changed) {
         dress(packed, style, look);
@@ -291,13 +291,15 @@ function createCivilian(cast: Cast, frame: Frame) {
       lastSeed = packed;
       lastStyle = style;
       lastLook = look;
+      lastVehicleKind = ped.vehicleKind;
       root.visible = true;
       const prop = kit.wear(accessory === 'hivis' ? null : accessory);
-      if (driving) {
-        const seat = carLocalToWorld(ped, ped.y, VEHICLE_SIM.seatLocalX, VEHICLE_SIM.seatLocalY, VEHICLE_SIM.seatLocalZ);
-        root.position.set(seat.x, seat.y, seat.z);
-      } else root.position.set(ped.x, ped.y, ped.z);
-      root.rotation.y = ped.yaw;
+      const vehicle: CabinVehicle | undefined = driving ? { id: 0, kind: ped.vehicleKind ?? 'sedan', car: ped, air: ped } : undefined;
+      if (vehicle) seatPoseOnVehicle(vehicle, false, root.position, root.rotation);
+      else {
+        root.position.set(ped.x, ped.y, ped.z);
+        root.rotation.set(0, ped.yaw, 0);
+      }
       root.scale.setScalar(driving ? CABIN.bodyScale : stature);
       const useRagdoll = allowRagdoll && !driving && Boolean(ped.fall && ped.fall.down > 0);
       if (!useRagdoll) ragdoll.reset();
@@ -344,7 +346,7 @@ function createCivilian(cast: Cast, frame: Frame) {
         return;
       }
       if (driving) {
-        cabin({ kind: 'driving', vehicleId: 0 }, { id: 0, car: ped, air: ped }, hip, arms, 0, null);
+        cabin({ kind: 'driving', vehicleId: 0 }, vehicle, hip, arms, 0, null);
         return;
       }
       let floor = Infinity;

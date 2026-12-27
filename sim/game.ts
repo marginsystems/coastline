@@ -1,6 +1,7 @@
 import { approachBench, guidedAction, stepBench } from './bench.ts';
 import { fleetPoses, vehicleSurfaces } from './vehicle-surfaces.ts';
 import { ejectDriver } from './ejection.ts';
+import { injuryName } from './crash-injury.ts';
 import { createStreetFleet } from './street-fleet.ts';
 import { appendCitizenVehiclePoses, createCitizenVehicleBridge, type CitizenVehicleBridge } from './citizen-contacts.ts';
 import { townUser, vehicleUser } from './world/road-users.ts';
@@ -329,6 +330,13 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
       if (modeRequest) events.push(...sim.switchMode(modeRequest));
       const driverFrames = new Map<number, InputFrame>();
       const elimHandler = onEliminated(events);
+      const applyCrashInjuries = (h: HumanActor) => {
+        const injuries = h.player.ragdoll?.injuries;
+        if (!injuries?.pending) return;
+        const amount = injuries.pending;
+        injuries.pending = 0;
+        applyCombatDamage(0, 'Vehicle crash', h, amount, injuryName(injuries), true, vehicles, loot, elimHandler, events, undefined, undefined, true, world);
+      };
 
       stepDoors(world.malibu.doors, DT);
       stepBreakableProps(world.malibu, DT);
@@ -381,6 +389,7 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
 
         if (p.ragdoll) {
           stepPlayerRagdoll(p, world, DT);
+          applyCrashInjuries(h);
           continue;
         }
 
@@ -619,21 +628,25 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
             applyCombatDamage(0, 'The Storm', h, dmg, 'Storm', true, vehicles, loot, elimHandler, events, undefined, undefined, false, world);
           }
         }
-        if (!sim.brFinished && sim.aliveCount() <= 1) {
-          sim.brFinished = true;
-          for (const h of humans.values()) {
-            if (!h.player.alive) continue;
-            h.place = 1;
-            h.cash += SIM_RULES.brWinReward;
-            sim.brWinnerName = h.name;
-            events.push({ kind: 'br-result', won: true, place: 1, kills: h.kills, reward: SIM_RULES.brWinReward + h.kills * COMBAT_RULES.brKillReward });
-          }
-          if (!sim.brWinnerName) sim.brWinnerName = bots.find((b) => b.player.alive)?.name ?? 'Storm';
-        }
       }
       for (const v of vehicles) if (v.driverId !== null) {
         const h = humans.get(v.driverId);
-        if (h && ejectDriver(v, h.player)) { h.garageId = null; h.inv.using = null; resetManualTransient(h.manualDrive); }
+        if (!h || !ejectDriver(v, h.player)) continue;
+        h.garageId = null;
+        h.inv.using = null;
+        resetManualTransient(h.manualDrive);
+        applyCrashInjuries(h);
+      }
+      if (mode === 'br' && !sim.brFinished && sim.aliveCount() <= 1) {
+        sim.brFinished = true;
+        for (const h of humans.values()) {
+          if (!h.player.alive) continue;
+          h.place = 1;
+          h.cash += SIM_RULES.brWinReward;
+          sim.brWinnerName = h.name;
+          events.push({ kind: 'br-result', won: true, place: 1, kills: h.kills, reward: SIM_RULES.brWinReward + h.kills * COMBAT_RULES.brKillReward });
+        }
+        if (!sim.brWinnerName) sim.brWinnerName = bots.find((b) => b.player.alive)?.name ?? 'Storm';
       }
       return events;
     },

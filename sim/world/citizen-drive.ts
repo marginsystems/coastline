@@ -3,10 +3,10 @@ import { M } from '../dmath.ts';
 import { clamp, damp, lerp, wrapAngle } from '../math.ts';
 import { ACKERMANN, DEFAULT_GEOMETRY, coastAfterImpact, integrateAckermannBody, type AckermannBody, type DriveCommand } from './ackermann-body.ts';
 import { CITIZENS, sampleRoutePose, type RoutePolyline } from './citizens.ts';
-import { VEHICLES } from './vehicle-contact.ts';
+import { trafficSlideRetention, VEHICLES } from './vehicle-contact.ts';
 import { notLoose } from './push-geometry.ts';
 import { pushOutOfBlocks } from './world-collision.ts';
-import type { World } from './world.ts';
+import { surfaceAt, type World } from './world.ts';
 
 export type { AckermannBody };
 
@@ -261,7 +261,8 @@ export function stepAckermannBody(
   geometry: { wheelbase: number; steerAngle: number } = DEFAULT_GEOMETRY,
 ): void {
   if (dt <= 0) return;
-  integrateAckermannBody(body, cmd, accelRate, brakeRate, maxSpeed, dt, emergencyStop, geometry);
+  const surface = world && body.shoveTimer > ACKERMANN.coastThreshold * ACKERMANN.shoveDuration ? surfaceAt(world, body.x, body.z) : 'road';
+  integrateAckermannBody(body, cmd, accelRate, brakeRate, maxSpeed, dt, emergencyStop, geometry, surface);
   pushVehicleFromWorldBlocks(body, world);
 }
 
@@ -283,16 +284,9 @@ export function stepCitizenVehicleDrive(
   stepAckermannBody(body, cmd, accelRate, brakeRate, maxSpeed, dt, world, emergencyStop);
 }
 
-export function stepWreckedCitizenVehicle(
-  body: Pick<CitizenDriveBody, 'x' | 'z' | 'yaw' | 'vx' | 'vz' | 'speed' | 'yawRate' | 'steer' | 'longAccel' | 'latAccel' | 'shoveTimer' | 'braking'>,
-  dt: number,
-  world?: World,
-): void {
-  if (dt <= 0) return;
-  body.braking = true;
-  body.shoveTimer = Math.max(0, body.shoveTimer - dt);
-  const drag = M.exp(-CITIZEN_DRIVE.wreckDrag * dt);
-  const prevSpeed = body.speed;
+function slowWreck(body: Pick<CitizenDriveBody, 'vx' | 'vz' | 'yawRate'>, dt: number, world: World | undefined, x: number, z: number): void {
+  const speed = M.hypot(body.vx, body.vz);
+  const drag = speed > 0 ? trafficSlideRetention('sedan', speed, CITIZEN_DRIVE.wreckDrag, dt, world ? surfaceAt(world, x, z) : 'road') : 0;
   body.vx *= drag;
   body.vz *= drag;
   body.yawRate *= M.exp(-CITIZEN_DRIVE.wreckDrag * 1.15 * dt);
@@ -301,6 +295,18 @@ export function stepWreckedCitizenVehicle(
     body.vz = 0;
   }
   if (Math.abs(body.yawRate) < 0.02) body.yawRate = 0;
+}
+
+export function stepWreckedCitizenVehicle(
+  body: Pick<CitizenDriveBody, 'x' | 'z' | 'yaw' | 'vx' | 'vz' | 'speed' | 'yawRate' | 'steer' | 'longAccel' | 'latAccel' | 'shoveTimer' | 'braking'>,
+  dt: number,
+  world?: World,
+): void {
+  if (dt <= 0) return;
+  body.braking = true;
+  body.shoveTimer = Math.max(0, body.shoveTimer - dt);
+  const prevSpeed = body.speed;
+  slowWreck(body, dt, world, body.x, body.z);
   body.yaw = wrapAngle(body.yaw + body.yawRate * dt);
   body.x += body.vx * dt;
   body.z += body.vz * dt;
@@ -364,6 +370,7 @@ export function reconcilePredictiveCitizenVehicle(
 export function stepPredictiveCitizenVehicle(
   state: PredictiveVehicleState,
   dt: number,
+  world?: World,
 ): { readonly x: number; readonly z: number; readonly yaw: number; readonly speed: number } {
   if (dt > 0) {
     state.localImpulseGrace = Math.max(0, state.localImpulseGrace - dt);
@@ -375,16 +382,14 @@ export function stepPredictiveCitizenVehicle(
     const lz = -M.sin(state.simYaw);
     let forward = state.vx * fx + state.vz * fz;
     let lateral = state.vx * lx + state.vz * lz;
-    const prevForward = forward;
+    const prevSpeed = state.speed;
 
     const coasting = !state.wrecked && state.shoveTimer > ACKERMANN.coastThreshold * ACKERMANN.shoveDuration;
     if (coasting) {
-      coastAfterImpact(state, dt);
+      coastAfterImpact(state, dt, world ? surfaceAt(world, state.simX, state.simZ) : 'road');
     } else if (state.wrecked) {
-      const drag = M.exp(-CITIZEN_DRIVE.wreckDrag * dt);
-      forward *= drag;
-      lateral *= drag;
-      state.yawRate *= M.exp(-CITIZEN_DRIVE.wreckDrag * 1.15 * dt);
+      slowWreck(state, dt, world, state.simX, state.simZ);
+      forward = M.hypot(state.vx, state.vz);
     } else {
       const shoveBlend = clamp(state.shoveTimer / CITIZEN_DRIVE.shoveDuration, 0, 1);
       const grip = lerp(CITIZEN_DRIVE.lateralGrip, CITIZEN_DRIVE.shoveGrip, shoveBlend);
@@ -399,14 +404,14 @@ export function stepPredictiveCitizenVehicle(
     const nfz = M.cos(state.simYaw);
     const nlx = M.cos(state.simYaw);
     const nlz = -M.sin(state.simYaw);
-    if (!coasting) {
+    if (!coasting && !state.wrecked) {
       state.vx = nfx * forward + nlx * lateral;
       state.vz = nfz * forward + nlz * lateral;
     }
     state.simX += state.vx * dt;
     state.simZ += state.vz * dt;
     state.speed = M.hypot(state.vx, state.vz);
-    const frameAccel = state.wrecked ? (forward - prevForward) / dt : 0;
+    const frameAccel = state.wrecked ? (state.speed - prevSpeed) / dt : 0;
     state.longAccel = damp(state.longAccel, frameAccel, state.wrecked ? 8 : 2.2, dt);
     state.latAccel = damp(state.latAccel, state.yawRate * forward, 8, dt);
 

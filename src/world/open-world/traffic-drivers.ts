@@ -123,6 +123,7 @@ export function createTrafficDrivers(cars: readonly TownCar[], roads: RoadIndex)
         pose.x = car.x;
         pose.z = car.z;
         pose.yaw = car.yaw;
+        pose.vehicleKind = car.ambulance ? 'ambulance' : 'sedan';
         offer(pose, driverSeed(index), 'driver', index);
       });
       for (const [index, person] of evicted) {

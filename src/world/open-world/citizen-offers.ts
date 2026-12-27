@@ -5,7 +5,7 @@ import { CITIZEN_SHOT } from './citizen-activity-queries.ts';
 import type { CitizenDog } from './citizen-dogs.ts';
 import { citizenLook, wornAccessory, type CitizenLook } from './citizen-looks.ts';
 import type { EvictedCitizenDriver } from './citizen-remote-views.ts';
-import { walkerFallShare, type CitizenWalkerFall } from './citizen-vehicle-state.ts';
+import { walkerFallShare, type CitizenVehicleRig, type CitizenWalkerFall } from './citizen-vehicle-state.ts';
 import type { CoastalPose, CoastalVisitor } from './coastal-people.ts';
 
 export const CITIZEN_REACH = {
@@ -32,7 +32,7 @@ export interface CitizenOfferSources {
   readonly flinches: ReadonlyMap<number, number>;
   readonly taken: ReadonlySet<number>;
   groundY(x: number, z: number): number;
-  seatY(id: number): number;
+  vehicleRig(id: number): Pick<CitizenVehicleRig, 'y' | 'pitch' | 'roll'> | undefined;
   hasVehicle(id: number): boolean;
   dogOf(id: number): CitizenDog | null;
 }
@@ -50,6 +50,7 @@ export function createCitizenOffers(map: Pick<WorldMap, 'districts'>, sources: C
 
   const place = (x: number, y: number, z: number, yaw: number, stride: number, walking: boolean, waiting: boolean, flinch: number): void => {
     pose.x = x; pose.y = y; pose.z = z;
+    pose.vehicleKind = undefined; pose.pitch = pose.roll = 0;
     pose.yaw = yaw; pose.stride = stride; pose.walking = walking; pose.waiting = waiting;
     pose.fallen = 0; pose.flinch = flinch; pose.fall = undefined; pose.dog = null;
   };
@@ -99,7 +100,11 @@ export function createCitizenOffers(map: Pick<WorldMap, 'districts'>, sources: C
         const away = distance(x, z);
         if (inVehicle) {
           if (wrecked || taken.has(id) || away > CITIZEN_REACH.driver || !sources.hasVehicle(id)) continue;
-          place(x, sources.seatY(id), z, yaw, 0, false, false, 0);
+          const rig = sources.vehicleRig(id);
+          place(x, rig?.y ?? 0, z, yaw, 0, false, false, 0);
+          pose.vehicleKind = 'sedan';
+          pose.pitch = rig?.pitch ?? 0;
+          pose.roll = rig?.roll ?? 0;
           wear(look, phase, true, false);
           offer(pose, seed, 'driver', key);
         } else if (isIndoorPhase(phase)) {

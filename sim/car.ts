@@ -149,6 +149,7 @@ export const CAR = {
   driftYawReserve: 0.3,
   driftEnterSlip: 0.32,
   driftExitSlip: 0.08,
+  slipMinSpeed: 2,
   driftMinSpeed: 5,
   powerOverMaxSpeed: 6,
   powerOverKickSeconds: 0.22,
@@ -357,7 +358,7 @@ export function driveCar(car: CarState, input: CarInput, offRoad: boolean, dt: n
   car.steer = damp(car.steer, input.steer, Math.abs(input.steer) > Math.abs(car.steer) ? steerIn : steerOutRate, dt);
   const steerCurve = Math.sign(car.steer) * (CAR.steerLinearShare * Math.abs(car.steer) + (1 - CAR.steerLinearShare) * car.steer * car.steer);
 
-  const slip = speed > 2 ? Math.atan2(lateral, Math.abs(forward)) : 0;
+  const slip = speed > CAR.slipMinSpeed ? Math.atan2(lateral, Math.abs(forward)) : 0;
   const kickThrottle = handling.kickThrottle ?? CAR.kickThrottle;
   const kickSteer = handling.kickSteer ?? CAR.kickSteer;
   const kickSeconds = handling.kickSeconds ?? CAR.kickSeconds;
@@ -401,18 +402,21 @@ export function driveCar(car: CarState, input: CarInput, offRoad: boolean, dt: n
     tune.brakeScale ?? 1, tune.boostScale ?? 1, vehicle?.topSpeed, vehicle?.boostTopSpeed,
   );
   const damping = 1 - Math.exp(-car.grip * (offRoad ? CAR.offRoadGrip : 1) * dt);
-  const lateralAssist = vehicle && car.drifting ? vehicle.slideCorneringScale : 1;
-  const requested = Math.hypot(wantedSpeed - forward, lateral * damping / lateralAssist);
+  const rolling = smoothstep(CAR.slipMinSpeed, CAR.driftMinSpeed, Math.abs(forward));
+  const lateralAssist = vehicle && car.drifting ? lerp(1, vehicle.slideCorneringScale, rolling) : 1;
+  const scrub = (vehicle?.tyreAcceleration ?? CAR.engineBrake) * (1 - rolling) * dt;
+  const lateralDemand = Math.sign(lateral) * Math.min(Math.abs(lateral), Math.max(Math.abs(lateral) * damping, scrub));
+  const requested = Math.hypot(wantedSpeed - forward, lateralDemand / lateralAssist);
   const tyreScale = boosting ? (tune.boostScale ?? 1) : (input.brake > 0 && forward > 0.5 ? (tune.brakeScale ?? 1) : 1);
   const available = vehicle ? Math.min(1, vehicle.tyreAcceleration * tyreScale * dt / Math.max(requested, CAR.nearZero)) : 1;
   const driven = vehicle ? lerp(forward, wantedSpeed, available) : wantedSpeed;
   car.longAccel = damp(car.longAccel, (driven - forward) / dt, 8, dt);
   forward = driven;
   const beforeGrip = Math.hypot(forward, lateral);
-  lateral *= 1 - damping * available;
+  lateral -= lateralDemand * available;
   const afterGrip = Math.hypot(forward, lateral);
-  if (afterGrip > CAR.nearZero) {
-    const keep = lerp(handling.slideSpeedKeep, CAR.gripSpeedKeep, traction) * (CAR.sidewaysSpeedKeep + (1 - CAR.sidewaysSpeedKeep) * Math.abs(Math.cos(slip)));
+  if (rolling > 0 && afterGrip > CAR.nearZero) {
+    const keep = rolling * lerp(handling.slideSpeedKeep, CAR.gripSpeedKeep, traction) * (CAR.sidewaysSpeedKeep + (1 - CAR.sidewaysSpeedKeep) * Math.abs(Math.cos(slip)));
     const scale = (afterGrip + (beforeGrip - afterGrip) * keep) / afterGrip;
     forward *= scale;
     lateral *= scale;
@@ -490,7 +494,7 @@ export function finishCarStep(car: CarState, input: CarInput, offRoad: boolean, 
 
   car.speed = Math.hypot(car.vx, car.vz);
   car.forwardSpeed = car.vx * Math.sin(car.yaw) + car.vz * Math.cos(car.yaw);
-  car.slip = car.speed > 2 ? Math.atan2(car.vx * Math.cos(car.yaw) - car.vz * Math.sin(car.yaw), Math.abs(car.forwardSpeed)) : 0;
+  car.slip = car.speed > CAR.slipMinSpeed ? Math.atan2(car.vx * Math.cos(car.yaw) - car.vz * Math.sin(car.yaw), Math.abs(car.forwardSpeed)) : 0;
   car.onRoad = !offRoad;
   car.latAccel = damp(car.latAccel, car.yawRate * car.speed, 8, dt);
 

@@ -264,7 +264,7 @@ export function buildCitizenActivity(
   const offers = createCitizenOffers(world.map, {
     dogOf: dogs.of,
     registry: sim.registry, falls: walkerFalls, flinches: walkerFlinches, taken: takenCitizenIds, groundY: walkerGroundY,
-    seatY: (id) => vehicleRigs.get(id)?.y ?? 0,
+    vehicleRig: (id) => vehicleRigs.get(id),
     hasVehicle: (id) => fleet === null || renderedVehicleIds.has(id),
   });
   const listSpeakers = createSpeakerList(sim.registry.citizens, offers.looks, world.map.districts, dogs, walkerFalls);

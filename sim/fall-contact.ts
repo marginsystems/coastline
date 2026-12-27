@@ -1,3 +1,4 @@
+import { recordCrashHit } from './crash-injury.ts';
 import { M } from './dmath.ts';
 import { clamp } from './math.ts';
 import type { PlayerState, RagdollState } from './player.ts';
@@ -18,6 +19,7 @@ function deflect(p: PlayerState, rd: RagdollState, hit: Push, vx = 0, vz = 0) {
   const dx = p.vx - vx, dz = p.vz - vz;
   const speed = -(dx * hit.nx + dz * hit.nz);
   if (speed <= 0) return;
+  if (p.alive) recordCrashHit(rd, 'collision', speed);
   const impulse = speed * (1 + FALL.restitution - FALL.sideDrag);
   p.vx += hit.nx * impulse - dx * FALL.sideDrag;
   p.vz += hit.nz * impulse - dz * FALL.sideDrag;

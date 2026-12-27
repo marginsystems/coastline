@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { strikeCar } from '../sim/car.ts';
 import type { CoastlineSim } from '../sim/game.ts';
-import { launchPlayerRagdoll, placePlayerOnFoot } from '../sim/player.ts';
+import { launchEjection } from '../sim/ejection.ts';
+import { placePlayerOnFoot } from '../sim/player.ts';
 import { isPlayerVehicleId, vehicleMaxHp, type PlayerVehicleId } from '../sim/vehicle-catalog.ts';
 import { damageVehicle, isVehicleBurning } from '../sim/vehicle-wreck.ts';
 import { driverDoorWorld, type Vehicle } from '../sim/vehicles.ts';
@@ -547,11 +548,8 @@ export function installQaBridge(deps: QaBridgeDeps): { recordFrameMs(ms: number)
       v.car.speed *= 0.12;
       v.car.forwardSpeed *= 0.12;
       placePlayerOnFoot(p, v.car.x + fx * 1.6, v.air.y + 1.15, v.car.z + fz * 1.6, yaw, false);
-      launchPlayerRagdoll(p, fx * speed, 3.8, fz * speed, 3.2);
-      if (p.ragdoll) {
-        p.ragdoll.ejected = true;
-        p.ragdoll.source = v.id;
-      }
+      launchEjection(p, v.id, speed, speed);
+      if (v.car.structure) v.car.structure.glass = true;
       return true;
     },
     listStreetTargets() {

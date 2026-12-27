@@ -10,9 +10,9 @@ import { clamp, dampAngle, lerp, mod, smoothstep } from '../math.ts';
 import { DRIVE } from './drive.ts';
 import { MALIBU_OVERPASS } from './malibu.ts';
 import { roadIndexAt, roadSample, type Road } from './roads.ts';
-import { VEHICLES } from './vehicle-contact.ts';
+import { trafficSlideRetention, VEHICLES } from './vehicle-contact.ts';
 import { pushOutOfBlocks } from './world-collision.ts';
-import type { World } from './world.ts';
+import { surfaceAt, type World } from './world.ts';
 
 export const TOWN = {
   signals: [['harbor', 475], ['avenue-0', 315], ['avenue-200', 520], ['street-320', 630], ['coast-loop', 2110]],
@@ -341,9 +341,11 @@ export function stepTownTraffic(cars: readonly TownCar[], crossings: readonly Cr
     if (car.taken || car.integrity === 0 || playAmbulance(car, dt)) continue;
     if ((car.impactSeconds ?? 0) > 0) {
       car.impactSeconds = Math.max(0, (car.impactSeconds ?? 0) - dt);
-      const drag = M.exp(-ACKERMANN.shoveCoastDrag * dt);
-      const vx = (M.sin(car.yaw) * car.speed + car.shoveX) * drag;
-      const vz = (M.cos(car.yaw) * car.speed + car.shoveZ) * drag;
+      const dx = M.sin(car.yaw) * car.speed + car.shoveX;
+      const dz = M.cos(car.yaw) * car.speed + car.shoveZ;
+      const surface = world ? surfaceAt(world, car.x, car.z) : 'road';
+      const drag = trafficSlideRetention(car.ambulance ? 'ambulance' : 'sedan', M.hypot(dx, dz), ACKERMANN.shoveCoastDrag, dt, surface);
+      const vx = dx * drag, vz = dz * drag;
       car.yawRate = (car.yawRate ?? 0) * M.exp(-ACKERMANN.shoveYawDamp * dt);
       car.yaw += car.yawRate * dt;
       car.x += vx * dt; car.z += vz * dt;

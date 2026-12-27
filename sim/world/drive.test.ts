@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { CAR, createCar, driveCar, finishCarStep, type CarInput, type CarState } from '../car.ts';
+import { CAR, createCar, driveCar, finishCarStep, IDLE_INPUT, type CarInput, type CarState } from '../car.ts';
 import { createChassis } from '../chassis.ts';
 import { DT, TICK_HZ } from '../clock.ts';
 import { wrapAngle } from '../math.ts';
@@ -72,12 +72,32 @@ function stepKind(car: CarState, kind: VehicleKind, input: CarInput, surface: Su
   const tune = vehicleStockTune(kind);
   const grip = cityGrip(surface, 0, false, kind);
   const handling = handlingFor(kind);
-  const roughDrag = surface === 'sand'
-    ? DRIVE.sandDrag * (kind === 'suv' ? DRIVE.suvOffRoadDragScale : 1)
+  const roughDrag = surface === 'sand' || surface === 'grass'
+    ? (surface === 'sand' ? DRIVE.sandDrag : DRIVE.grassDrag) * (kind === 'suv' ? DRIVE.suvOffRoadDragScale : 1)
     : undefined;
   const drive = driveCar(car, input, surface !== 'road', DT, { tune, handling, vehicleGrip: grip, roughDrag });
   finishCarStep(car, input, surface !== 'road', drive, DT, true, tune);
 }
+
+test('sideways impacts settle to rest on every road vehicle with less grip on loose ground', () => {
+  const skid = (kind: VehicleKind, surface: Surface): number => {
+    const car = freshCar(kind);
+    car.speed = car.vx = 1.9;
+    for (let i = 0; i < TICK_HZ; i++) {
+      const before = car.vx;
+      stepKind(car, kind, IDLE_INPUT, surface);
+      assert.ok(car.vx >= 0 && car.vx <= before);
+    }
+    assert.equal(car.speed, 0, kind + ' on ' + surface);
+    return car.x;
+  };
+  for (const kind of Object.keys(VEHICLES) as VehicleKind[]) {
+    if (kind === 'jet' || kind === 'ufo') continue;
+    const road = skid(kind, 'road');
+    assert.ok(road > 0 && road < skid(kind, 'sand'), kind);
+    assert.ok(road < skid(kind, 'grass'), kind);
+  }
+});
 
 function measureVehicle(kind: VehicleKind): VehicleBenchmark {
   const targetMps = BENCH.targetSpeedKmh * BENCH.kmhToMps;

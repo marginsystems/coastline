@@ -1,7 +1,8 @@
 import { roadYaw } from '../road-motion.ts';
 import { M } from '../dmath.ts';
 import { clamp, damp, lerp, wrapAngle } from '../math.ts';
-import { VEHICLES } from './vehicle-contact.ts';
+import { trafficSlideRetention, VEHICLES } from './vehicle-contact.ts';
+import type { Surface } from './world.ts';
 
 export const ACKERMANN = {
   wheelbase: VEHICLES.sedan.wheelbase,
@@ -42,8 +43,8 @@ export interface AckermannBody {
 
 export const DEFAULT_GEOMETRY = { wheelbase: ACKERMANN.wheelbase, steerAngle: ACKERMANN.maxSteer } as const;
 
-export function coastAfterImpact(body: Pick<AckermannBody, 'vx' | 'vz' | 'yawRate'>, dt: number): void {
-  const coast = M.exp(-ACKERMANN.shoveCoastDrag * dt);
+export function coastAfterImpact(body: Pick<AckermannBody, 'vx' | 'vz' | 'yawRate'>, dt: number, surface: Surface = 'road'): void {
+  const coast = trafficSlideRetention('sedan', M.hypot(body.vx, body.vz), ACKERMANN.shoveCoastDrag, dt, surface);
   body.vx *= coast;
   body.vz *= coast;
   body.yawRate *= M.exp(-ACKERMANN.shoveYawDamp * dt);
@@ -58,6 +59,7 @@ export function integrateAckermannBody(
   dt: number,
   emergencyStop = false,
   geometry: { wheelbase: number; steerAngle: number } = DEFAULT_GEOMETRY,
+  surface: Surface = 'road',
 ): void {
   if (dt <= 0) return;
 
@@ -83,7 +85,7 @@ export function integrateAckermannBody(
   const shoveBlend = clamp(body.shoveTimer / ACKERMANN.shoveDuration, 0, 1);
 
   if (shoveBlend > ACKERMANN.coastThreshold) {
-    coastAfterImpact(body, dt);
+    coastAfterImpact(body, dt, surface);
     body.yaw = wrapAngle(body.yaw + body.yawRate * dt);
     body.braking = true;
     const nfx = M.sin(body.yaw);

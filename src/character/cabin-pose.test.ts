@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { AnimationClip, QuaternionKeyframeTrack, Scene, SkinnedMesh, Vector3, VectorKeyframeTrack } from 'three';
 import { createPlayerState, MOVE } from '../../sim/player.ts';
-import { driverDoorWorld, driverSeatWorld, findSafeExitSpot, spawnVehicles } from '../../sim/vehicles.ts';
+import { driverDoorWorld, driverSeatWorld, findSafeExitSpot, seatWorld, spawnVehicles } from '../../sim/vehicles.ts';
+import { vehicleSeatLayout } from '../../sim/vehicle-catalog.ts';
 import { createWorld } from '../../sim/world.ts';
 import { loadCharacterAssetsFromDisk, parseCharacterGlb } from '../../test/character-rig.ts';
 import { buildCharacterAssets, CHARACTER_SPEC } from './character-assets.ts';
@@ -51,6 +52,60 @@ test('the seated rig fits the cushion, pedal box and steering wheel even on a tu
     assert.ok(ankle.y > 0.32 && ankle.y < 0.39 && ankle.z > 0.3);
     const grip = local('hand' + side);
     assert.ok(grip.distanceTo(new Vector3(side === 'L' ? 0.52 : 0.21, 0.745, 0.175)) < 0.1);
+  }
+});
+
+test('switching the player into street cars and a tall SUV moves the hips and hands to each cabin', async () => {
+  const rig = new CharacterRig(await loadCharacterAssetsFromDisk(), new Scene());
+  const world = createWorld();
+  const [vehicle] = spawnVehicles(world.map.vehicleSpawns, world);
+  assert.ok(vehicle);
+  vehicle.car.yaw = 0;
+  const player = createPlayerState(0, 0, 0);
+  player.mode = { kind: 'driving', vehicleId: vehicle.id };
+  const origin = new Vector3(vehicle.car.x, vehicle.air.y, vehicle.car.z);
+  for (const [kind, hip, left, right] of [
+    ['sedan', [0.38, 0.51, 0.065], [0.495, 0.775, 0.305], [0.185, 0.775, 0.305]],
+    ['suv', [0.41, 0.755, 0.165], [0.56, 1.08, 0.44], [0.22, 1.08, 0.44]],
+    ['cruiser', [0.38, 0.51, 0.028], [0.495, 0.775, 0.268], [0.185, 0.775, 0.268]],
+  ] as const) {
+    vehicle.kind = kind;
+    rig.update({
+      dt: 1 / 60, player, vehicle, weapon: null, hammerActive: false, hammerSwing: 0,
+      activeHeal: null, reloading: false, ads: false, openingChest: false, consuming: false, steerAngle: 0, ground: null,
+    });
+    for (const [name, target] of [['hips', hip], ['handL', left], ['handR', right]] as const) {
+      const bone = rig.root.getObjectByName('DEF-' + name);
+      assert.ok(bone);
+      const point = bone.getWorldPosition(new Vector3()).sub(origin);
+      assert.ok(point.distanceTo(new Vector3(...target)) < 0.05, kind + ' ' + name + ' ' + point.toArray());
+    }
+  }
+});
+
+test('tilted street cars align both simulated seats with the seated pelvis along the cabin floor', async () => {
+  const rig = new CharacterRig(await loadCharacterAssetsFromDisk(), new Scene());
+  const world = createWorld();
+  const [vehicle] = spawnVehicles(world.map.vehicleSpawns, world);
+  assert.ok(vehicle);
+  vehicle.car.yaw = 1.21;
+  vehicle.air.pitch = -0.31;
+  vehicle.air.roll = 0.24;
+  const player = createPlayerState(0, 0, 0);
+  player.mode = { kind: 'driving', vehicleId: vehicle.id };
+  const hips = rig.root.getObjectByName('DEF-hips');
+  assert.ok(hips);
+  for (const kind of ['sedan', 'cruiser', 'ambulance'] as const) for (const side of [1, -1] as const) {
+    vehicle.kind = kind;
+    const root = seatWorld(vehicle, side), layout = vehicleSeatLayout(kind);
+    rig.update({
+      dt: 1 / 60, player, vehicle, passenger: side < 0, weapon: null, hammerActive: false, hammerSwing: 0,
+      activeHeal: null, reloading: false, ads: false, openingChest: false, consuming: false, steerAngle: 0, ground: null,
+    });
+    const origin = new Vector3(root.x, root.y, root.z);
+    assert.ok(rig.root.position.distanceTo(origin) < 1e-6);
+    const local = hips.getWorldPosition(new Vector3()).sub(origin).applyQuaternion(rig.root.quaternion.clone().invert());
+    assert.ok(local.distanceTo(new Vector3(0, layout.hipHeight - layout.seatY, 0)) < 1e-4, kind + ' ' + local.toArray());
   }
 });
 

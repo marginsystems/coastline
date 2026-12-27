@@ -5,6 +5,7 @@ import { M } from './dmath.ts';
 import { createCar, IDLE_INPUT, type CarInput, type CarState } from './car.ts';
 import { stepJetFlight } from './jet-flight.ts';
 import { stepManualDrive, type ManualDriveState } from './manual-drive.ts';
+import { quatFromEulerYXZ, rotateVecByQuat } from './rapier-vehicle-math.ts';
 import type { CarTune } from './tuning.ts';
 import type { DoorSide } from './player.ts';
 import { stepUfoFlight } from './ufo-flight.ts';
@@ -30,9 +31,6 @@ export const VEHICLE_SIM = {
   doorHoldSeconds: 2.2,
   boardSpeedLimit: 0.45,
   interceptSpeedLimit: 6.0,
-  seatLocalX: 0.42,
-  seatLocalY: 0,
-  seatLocalZ: 0.05,
   exitFallbackLocal: [
     [1.68, -0.57],
     [-1.68, -0.1],
@@ -155,8 +153,11 @@ export function driverSeatWorld(vehicle: Vehicle): { readonly x: number; readonl
 }
 
 export function seatWorld(vehicle: Vehicle, side: DoorSide): { readonly x: number; readonly y: number; readonly z: number } {
-  const seat = vehicleSeatLayout(vehicle.kind);
-  return carLocalToWorld(vehicle.car, vehicle.air.y, seat.centered ? seat.seatX : side * seat.seatX, seat.seatY, seat.seatZ);
+  const { car, air } = vehicle, seat = vehicleSeatLayout(vehicle.kind);
+  const x = seat.centered ? seat.seatX : side * seat.seatX;
+  if (!air.pitch && !air.roll) return carLocalToWorld(car, air.y, x, seat.seatY, seat.hipZ);
+  const offset = rotateVecByQuat({ x, y: seat.seatY, z: seat.hipZ }, quatFromEulerYXZ(car.yaw, air.pitch, air.roll));
+  return { x: car.x + offset.x, y: air.y + offset.y, z: car.z + offset.z };
 }
 
 export function spawnVehicles(spawns: readonly VehicleSpawn[], world: World): Vehicle[] {
@@ -214,7 +215,7 @@ export function stepVehicle(
     air.landed = 0;
     return null;
   }
-  if (!delivery && vehicle.driverId === null && !vehicle.coasting && !air.airborne && car.speed > 0) {
+  if (!wrecked && !delivery && vehicle.driverId === null && !vehicle.coasting && !air.airborne && car.speed > 0) {
     const keep = Math.max(0, 1 - dt * VEHICLE_SIM.parkingDecel / car.speed);
     car.vx *= keep;
     car.vz *= keep;

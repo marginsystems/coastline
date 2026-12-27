@@ -36,7 +36,10 @@ export const SOLE = {
   terrainBlendHeight: 0.22,
 } as const;
 
-export type GroundProbe = (x: number, y: number, z: number) => number | null;
+export interface GroundProbe {
+  (x: number, y: number, z: number): number | null;
+  supportLimit?(x: number, z: number, radius: number, maxHeight: number): number;
+}
 
 function groundHeight(ground: GroundProbe, base: number, x: number, z: number): number {
   const y = ground(x, base + GROUND_PROBE_LIFT_M, z);

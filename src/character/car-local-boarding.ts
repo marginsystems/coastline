@@ -3,7 +3,7 @@ import { BOARDING, boardProgress, eased } from '../../sim/boarding.ts';
 import { clamp, lerp, smoothstep } from '../../sim/math.ts';
 import type { PlayerMode } from '../../sim/player.ts';
 import { vehicleSeatLayout } from '../../sim/vehicle-catalog.ts';
-import { CABIN, type CabinVehicle } from './cabin-pose.ts';
+import { CABIN, cabinHandTarget, type CabinVehicle } from './cabin-pose.ts';
 import { legOf, soleSurface, type GroundProbe } from './foot-plant.ts';
 import { ballBone, FOOT_SIDES, type FootSide } from './gait.ts';
 import { parentWorldQuaternionInverse, twoBoneIK, type ArmsBySide, type LimbBones } from './ik.ts';
@@ -362,18 +362,13 @@ export function createCarLocalBoarding(model: THREE.Object3D) {
       ? eased((u - MOCAP.enterWheelFrom) / (1 - MOCAP.enterWheelFrom))
       : 1 - eased(u / MOCAP.exitWheelTo));
     if (arms && wheelGrip > 0.01) {
-      const angle = steer * CABIN.steerGain;
       for (const side of FOOT_SIDES) {
         const sign = side === 'L' ? 1 : -1;
         const arm = arms[side];
         arm.upper.getWorldPosition(shoulderPos);
         arm.lower.getWorldPosition(elbowPos);
         arm.end.getWorldPosition(handPos);
-        target.set(
-          seat * seatLayout.wheelX + sign * CABIN.wheelRadius * Math.cos(angle),
-          passenger ? 0.58 : seatLayout.wheelY + sign * CABIN.wheelRadius * Math.sin(angle),
-          passenger ? 0.06 : seatLayout.wheelZ,
-        ).applyQuaternion(carQuat).add(carOrigin);
+        cabinHandTarget(target, seatLayout, passenger, sign, steer).applyQuaternion(carQuat).add(carOrigin);
         mid.copy(shoulderPos).add(handPos).multiplyScalar(0.5);
         pole.copy(elbowPos).sub(mid);
         if (pole.lengthSq() > 1e-6) {

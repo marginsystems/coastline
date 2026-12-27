@@ -117,7 +117,7 @@ export function resolveSimAttacker(
     };
   }
 
-  if (weaponLower.includes('traffic') || weaponLower.includes('coupe') || weaponLower.includes('vehicle') || nameLower.includes('traffic')) {
+  if (weaponLower.includes('traffic') || weaponLower.includes('coupe') || weaponLower.includes('vehicle') || nameLower.includes('traffic') || nameLower === 'vehicle crash') {
     const pos = fromX !== undefined && fromZ !== undefined
       ? { x: fromX, y: fromY ?? sim.world.groundAt(fromX, fromZ), z: fromZ }
       : null;

@@ -1,0 +1,63 @@
+.crash-report {
+  position: absolute;
+  right: max(22px, env(safe-area-inset-right));
+  top: 54%;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  gap: 4px 20px;
+  padding: 10px 14px 12px;
+  min-width: 154px;
+  pointer-events: none;
+  border-radius: var(--radius);
+  background: linear-gradient(110deg, rgba(24, 13, 21, 0.92), rgba(8, 10, 18, 0.85));
+  box-shadow: inset 3px 0 var(--red), 0 4px 14px #080a1233;
+  color: var(--ink);
+  transform: translateY(-50%);
+  transition: opacity var(--spring-snappy-ms) var(--spring-snappy), transform var(--spring-snappy-ms) var(--spring-snappy);
+}
+
+.crash-report[aria-hidden='true'] {
+  opacity: 0;
+  transform: translate(10px, -50%);
+}
+
+.crash-report strong {
+  font: 760 13px var(--display-face);
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+}
+
+.crash-report b {
+  font-size: 14px;
+  color: #ff8e7d;
+}
+
+.crash-report div {
+  grid-column: 1 / -1;
+  font: 550 13px/1.5 var(--ui-face);
+  white-space: pre-line;
+}
+
+.crash-report i {
+  position: absolute;
+  inset: auto 12px 5px 14px;
+  transform-origin: left;
+  background: var(--amber);
+  height: 2px;
+}
+
+@media (max-width: 680px) {
+  .crash-report {
+    top: 26%;
+    right: max(12px, env(safe-area-inset-right));
+    min-width: 130px;
+    padding: 6px 9px 10px 12px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .crash-report {
+    transition: none;
+  }
+}

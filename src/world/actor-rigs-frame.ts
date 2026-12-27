@@ -155,19 +155,25 @@ export function updateActorRigs(args: ActorRigsUpdateArgs): void {
   const surface = (p: PlayerState) => p.swimming
     ? WORLD_PHYS.seaLevel + swellAt(p.x, p.z, p.z - shoreAt(world.malibu.map, p.x), args.elapsed)
     : undefined;
-  const heroRigVehicle: Vehicle | undefined = args.heroVeh && args.heroPose
-    ? {
-      ...args.heroVeh,
-      car: { ...args.heroVeh.car, x: args.heroPose.x, z: args.heroPose.z, yaw: args.heroPose.yaw },
-      air: { ...args.heroVeh.air, y: args.heroPose.y, pitch: args.heroPose.pitch ?? args.heroVeh.air.pitch, roll: args.heroPose.roll ?? args.heroVeh.air.roll },
-    }
-    : (args.heroVeh ?? undefined);
   const alpha = args.alpha ?? 1;
+  const rigVehicle = (mode: PlayerState['mode']) => {
+    if (!('vehicleId' in mode)) return undefined;
+    const vehicle = args.heroVeh?.id === mode.vehicleId ? args.heroVeh : args.sim.vehicles.find(v => v.id === mode.vehicleId);
+    if (!vehicle) return undefined;
+    const pose = vehicle === args.heroVeh ? args.heroPose : args.actorFrames?.sampleVehicle(vehicle, alpha);
+    if (!pose) return vehicle;
+    return {
+      id: vehicle.id, kind: vehicle.kind,
+      car: { x: pose.x, z: pose.z, yaw: pose.yaw, wheelAngle: vehicle.car.wheelAngle },
+      air: pose,
+    };
+  };
   for (const h of args.sim.humans.values()) {
     args.activeActorIds.add(h.id);
     const rig = args.rigPool.getOrCreate(h.id);
     const relProg = h.inv.reloading > 0 && h.inv.reloadTotal > 0 ? 1 - h.inv.reloading / h.inv.reloadTotal : 0;
     const shownPlayer = h === primary ? args.presented : (args.actorFrames ? args.actorFrames.samplePlayer(h.player, alpha) : h.player);
+    const vehicle = rigVehicle(shownPlayer.mode);
     rig.update({
       dt: args.dt,
       simDt: h === primary && args.presented !== h.player && !args.presented.ragdoll ? args.dt : simDt,
@@ -188,8 +194,8 @@ export function updateActorRigs(args: ActorRigsUpdateArgs): void {
       reloadProgress: relProg,
       openingChest: h.openingChestId !== null,
       consuming: h.inv.using !== null,
-      vehicle: h === primary ? heroRigVehicle : (args.heroVeh ?? undefined),
-      steerAngle: args.heroVeh?.car.wheelAngle ?? 0,
+      vehicle,
+      steerAngle: vehicle?.car.wheelAngle ?? 0,
       ground: args.groundProbe,
       obstacle,
       physics: world.phys,
@@ -210,6 +216,7 @@ export function updateActorRigs(args: ActorRigsUpdateArgs): void {
     const rig = args.rigPool.getOrCreate(b.id, RIG_FRAME.botTints[i % RIG_FRAME.botTints.length]);
     const relProg = b.inv.reloading > 0 && b.inv.reloadTotal > 0 ? 1 - b.inv.reloading / b.inv.reloadTotal : 0;
     const shownBot = args.actorFrames ? args.actorFrames.samplePlayer(b.player, alpha) : b.player;
+    const vehicle = rigVehicle(shownBot.mode);
     rig.update({
       dt: args.dt,
       simDt,
@@ -227,7 +234,8 @@ export function updateActorRigs(args: ActorRigsUpdateArgs): void {
       reloadProgress: relProg,
       openingChest: false,
       consuming: false,
-      steerAngle: 0,
+      vehicle,
+      steerAngle: vehicle?.car.wheelAngle ?? 0,
       ground: args.groundProbe,
       obstacle,
       physics: world.phys,

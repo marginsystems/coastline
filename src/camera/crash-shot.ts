@@ -11,12 +11,15 @@ const SHOT = {
   startHeight: 0.86, skim: 0.26, rise: 1.24, bank: 0.061,
   breakFov: 44, flightFov: 40, restFov: 47, clearance: 0.18,
   centre: 0.32, lead: 0.32, settle: 0.24, levelHz: 5.7, damping: 0.9, easeOut: 8,
+  recoilHz: 9.6, recoilDamping: 0.94, maxKick: 26,
   anticipate: 0.065, steps: 7, near: 0.06, recoveryLead: 0.14, widenLimit: 11, lift: 0.21, fade: 0.32,
 } as const;
 
 export function createCrashShot() {
   const look = new THREE.Vector3(), boom = new THREE.Vector3(), view = new THREE.Vector3();
   const level = motionSpring(), probe = new THREE.Vector3(), line = new THREE.Vector3();
+  const offsetX = motionSpring(), offsetZ = motionSpring();
+  let vx = 0, vz = 0;
   let previous: RagdollState | null = null;
   let side = 1, range = 0, clearance = 1;
 
@@ -34,9 +37,19 @@ export function createCrashShot() {
     const height = lerp(SHOT.startHeight, SHOT.skim, pass) + (SHOT.rise - SHOT.skim) * drift;
     const ahead = SHOT.lead * (1 - drift);
     const y = player.y + lerp(SHOT.centre, SHOT.settle, drift) + SHOT.lift * (1 - smoothstep(0, SHOT.fade, age));
-    if (previous !== fall) level.reset(y);
-    look.set(player.x + ahead * Math.sin(player.yaw), level.step(y, SHOT.levelHz, SHOT.damping, dt),
-      player.z + ahead * Math.cos(player.yaw));
+    if (previous !== fall) {
+      level.reset(y);
+      offsetX.reset();
+      offsetZ.reset();
+    } else {
+      offsetX.kick(THREE.MathUtils.clamp(vx - player.vx, -SHOT.maxKick, SHOT.maxKick));
+      offsetZ.kick(THREE.MathUtils.clamp(vz - player.vz, -SHOT.maxKick, SHOT.maxKick));
+    }
+    vx = player.vx;
+    vz = player.vz;
+    look.set(player.x + ahead * Math.sin(player.yaw) + offsetX.step(0, SHOT.recoilHz, SHOT.recoilDamping, dt),
+      level.step(y, SHOT.levelHz, SHOT.damping, dt),
+      player.z + ahead * Math.cos(player.yaw) + offsetZ.step(0, SHOT.recoilHz, SHOT.recoilDamping, dt));
     const cast = (from: THREE.Vector3, dir: THREE.Vector3, distance: number) => {
       const max = distance + SHOT.clearance;
       const hit = world.phys ? world.phys.ray(from, dir, max, true)?.t ?? max : world.shotRayDist(from, dir, max);

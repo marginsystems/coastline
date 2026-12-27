@@ -35,6 +35,7 @@ import type { HybridCamera } from './camera/hybrid-camera.ts';
 import type { CharacterRigPool } from './character/character-view.ts';
 import { createActorFrameTracker } from './character/actor-frame.ts';
 import { createEjectionFrame } from './character/ejection-frame.ts';
+import { createCrashReport } from './hud/crash-report.ts';
 import { createFootFrame } from './character/foot-frame.ts';
 import { createRigVisibility, groundProbeFor } from './character/ground-probe.ts';
 import type { DeathRecapSession } from './death-recap-session.ts';
@@ -184,11 +185,13 @@ export function createFrameLoop(deps: FrameLoopDeps): () => void {
   const roadExposure = (x: number, y: number, z: number) =>
     Math.abs(y) < ROAD_WAVES.maxHeight && onAnyRoad(openWorld.world.index, x, z) ? 1 - THREE.MathUtils.clamp(openWorld.shelter(x, y, z), 0, 1) : 0;
   const wheelWorld = new THREE.Vector3();
+  const cabinPosition = new THREE.Vector3(), cabinAngles = new THREE.Euler();
   const hoodCameraWorld = new THREE.Vector3();
   const wheelYOffsets = new Float32Array(4);
   const groundProbe = groundProbeFor(sim.world, sim.builds);
   const { glass } = deps;
   const ejection = createEjectionFrame();
+  const crashReport = createCrashReport(hudRoot);
   const groundFrame = createFootFrame();
   const actorFrames = createActorFrameTracker();
   let accumulator = 0;
@@ -348,6 +351,7 @@ export function createFrameLoop(deps: FrameLoopDeps): () => void {
       : (player.ragdoll || !player.alive)
         ? actorFrames.samplePlayer(player, alpha)
         : groundFrame.sample(player, alpha);
+    crashReport(presented);
     const heroVeh = activeVehicle();
     const isDriving = player.mode.kind === 'driving';
     hud.setOnFoot(!isDriving);
@@ -565,7 +569,10 @@ export function createFrameLoop(deps: FrameLoopDeps): () => void {
         const key = EJECTED_WALKER_KEY + ejectSlot++;
         const { seed, look } = (occ.kind === 'citizen' ? livingCity.identify(occ.sourceId) : null) ?? { seed: occ.seed, look: undefined };
         if (occ.progress <= 0.05 && v) {
-          offer({ x: v.car.x, y: v.air.y, z: v.car.z, yaw: v.car.yaw, stride: 0, walking: false, waiting: false, look }, seed, 'driver', key);
+          offer({
+            x: v.car.x, y: v.air.y, z: v.car.z, yaw: v.car.yaw, pitch: v.air.pitch, roll: v.air.roll,
+            stride: 0, walking: false, waiting: false, look, vehicleKind: v.kind,
+          }, seed, 'driver', key);
         } else {
           offer({ x: occ.x, y: occ.y, z: occ.z, yaw: occ.yaw, stride: occ.progress * 1.4, walking: true, waiting: false, look }, seed, 'street', key);
         }
@@ -585,8 +592,14 @@ export function createFrameLoop(deps: FrameLoopDeps): () => void {
     wrecks.update(dt, burnableVehicles, heroVeh, activeCarVisual, sim.world.groundAt);
 
     rigVisibility.prepare(stage.camera, focusX, focusZ, stage.reflection.strength.value > 0 || stage.pacific.uniforms.uPacificStrength.value > 0);
+    const cabin = isDriving && promotedHeroActive ? activeCarVisual.cabinMatrix : undefined;
+    if (cabin) {
+      cabinPosition.setFromMatrixPosition(cabin);
+      cabinAngles.setFromRotationMatrix(cabin, 'YXZ');
+    }
     updateActorRigs({
-      sim, rigPool, activeActorIds, spawnedBotRigs, presented, heroVeh, heroPose: heroVeh ? { x: carX, y: carY, z: carZ, yaw: carYaw, pitch: carPitch, roll: carRoll } : undefined, remotes, buildKind: state.buildKind,
+      sim, rigPool, activeActorIds, spawnedBotRigs, presented, heroVeh, remotes, buildKind: state.buildKind,
+      heroPose: cabin ? { x: cabinPosition.x, y: cabinPosition.y, z: cabinPosition.z, yaw: cabinAngles.y, pitch: cabinAngles.x, roll: cabinAngles.z } : heroPose,
       adsHeld, phoneOpen: phone.open, focusX, focusZ,
       nearBotRigDistSq: BOOT_ASSETS.nearBotRigDistSq, revealSettleSeconds: BOOT_ASSETS.revealSettleSeconds,
       sceneShown, elapsed: state.elapsed, dt, steps, alpha, actorFrames, groundProbe, rigVisibility,

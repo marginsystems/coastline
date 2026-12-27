@@ -33,8 +33,7 @@ import { FOOT_SIDES, type FootSide } from './gait.ts';
 import { createGroundMotion } from './ground-motion.ts';
 import { createGunHold, type GunHold } from './gun-hold.ts';
 import { BOARDING, boardProgress, eased } from '../../sim/boarding.ts';
-import type { Vehicle } from '../../sim/vehicles.ts';
-import { CABIN, createCabinPose, seatPoseOnVehicle } from './cabin-pose.ts';
+import { CABIN, createCabinPose, seatPoseOnVehicle, type CabinVehicle } from './cabin-pose.ts';
 import { canUseCarLocalBoarding, carLocalClipName, carLocalClipPhase, carLocalSeatedFit, createCarLocalBoarding } from './car-local-boarding.ts';
 import { collectRigBones, type RigBones } from './ik.ts';
 import { createLegsFollow, snapLegs, stepLegsFollow } from './legs-follow.ts';
@@ -58,7 +57,7 @@ export interface CharacterUpdateContext {
   readonly reloadProgress?: number;
   readonly openingChest: boolean;
   readonly consuming: boolean;
-  readonly vehicle?: Vehicle;
+  readonly vehicle?: CabinVehicle;
   readonly passenger?: boolean;
   readonly steerAngle: number;
   readonly shoreFloor?: number | undefined;

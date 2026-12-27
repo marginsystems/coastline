@@ -582,7 +582,7 @@ export function stepRemoteCitizenRenders(
       starts?.set(id, { x: r.x, z: r.z });
       const age = Math.max(0, elapsed - r.lastSeenElapsed);
       const predict = r.vehicle.localImpulseGrace > 0 ? dt : clamp(RESPONSE.extrapolate + dt - age, 0, dt);
-      const predicted = stepPredictiveCitizenVehicle(r.vehicle, predict);
+      const predicted = stepPredictiveCitizenVehicle(r.vehicle, predict, world);
       const out = trafficView && !connected.has(id) && (trafficView.buffered || age < RESPONSE.stale)
         ? trafficView(id, { ...predicted, steer: r.vehicle.steer }) : predicted;
       if (connected.has(id) || !trafficView?.buffered || !r.handoff || !returnToTraffic(r.handoff, r, out, dt)) {
@@ -693,7 +693,7 @@ export function stepRemoteCitizenRenders(
     r.renderSpeed = r.wrecked ? 0 : Math.hypot(out.vx, out.vz);
     if (r.walking) r.stride += Math.max(r.speed, r.renderSpeed) * dt;
   }
-  if (starts) propagateRemoteContacts(remotes, starts, dt, connected);
+  if (starts) propagateRemoteContacts(remotes, starts, dt, connected, trafficView);
   if (trafficView?.buffered) separateReturningCars(remotes);
   if (world) for (const r of remotes.values()) {
     if (!r.inVehicle || !r.handoff) continue;
@@ -727,7 +727,7 @@ function separateReturningCars(remotes: Map<number, RemoteCitizenRender>) {
   }
 }
 
-function propagateRemoteContacts(remotes: Map<number, RemoteCitizenRender>, starts: Map<number, ContactStart>, dt: number, connected: Map<number, number>) {
+function propagateRemoteContacts(remotes: Map<number, RemoteCitizenRender>, starts: Map<number, ContactStart>, dt: number, connected: Map<number, number>, trafficView?: TrafficPlayback) {
   const bodies = new Map<number, CitizenContactBody>();
   for (const r of remotes.values()) {
     if (!r.inVehicle) continue;
@@ -763,7 +763,14 @@ function propagateRemoteContacts(remotes: Map<number, RemoteCitizenRender>, star
     const v = r.vehicle;
     r.handoff = { vx: b.vx, vz: b.vz };
     v.localImpulseGrace = remaining;
-    if (remaining <= 0) { r.chain?.delete(id); r.chain = undefined; }
+    if (remaining <= 0) {
+      r.chain?.delete(id);
+      r.chain = undefined;
+      if (trafficView?.buffered) {
+        const { x, z, yaw } = trafficView(id, { x: b.x, z: b.z, yaw: b.yaw, speed: b.speed, steer: r.steer });
+        r.handoff.previous = { x, z, yaw };
+      }
+    }
     v.simX = r.x = b.x;
     v.simZ = r.z = b.z;
     v.simYaw = b.yaw;

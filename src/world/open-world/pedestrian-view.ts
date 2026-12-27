@@ -4,6 +4,7 @@ import { skinTone } from '../../character/appearance.ts';
 import { createCrowd, loadCast, shirtTint, trouserTint, type CivilianStyle } from './civilian.ts';
 import { whenPeopleMayLoad } from '../../boot-gate.ts';
 import { smoothstep } from '../../../sim/math.ts';
+import { vehicleSeatLayout } from '../../../sim/vehicle-catalog.ts';
 import { createLodFade } from '../../render/lod-fade.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { accessorySamples } from './citizen-accessories.ts';
@@ -195,6 +196,7 @@ export function buildPedestrianView(capacity: number, prepare?: (object: THREE.O
   const yAxis = new THREE.Vector3(0, 1, 0), xAxis = new THREE.Vector3(1, 0, 0);
   const actor = new THREE.Matrix4(), point = new THREE.Vector3(), scale = new THREE.Vector3();
   const turn = new THREE.Quaternion(), fall = new THREE.Quaternion();
+  const cabin = new THREE.Euler(0, 0, 0, 'YXZ');
   const cameraMatrix = new THREE.Matrix4(), frustum = new THREE.Frustum(), body = new THREE.Sphere(point, PEOPLE.cullRadius);
   const colour = new THREE.Color();
   const complexion = new THREE.Color(PEOPLE.untexturedSkin), denim = new THREE.Color(PEOPLE.untexturedDenim);
@@ -238,11 +240,12 @@ export function buildPedestrianView(capacity: number, prepare?: (object: THREE.O
       const shoulders = PEOPLE.shoulderScale[(packed >>> 3) % PEOPLE.shoulderScale.length] ?? 1;
       const depth = PEOPLE.depths[(packed >>> 11) % PEOPLE.depths.length] ?? 1;
       const hip = seated ? PEOPLE.seatedHip : PEOPLE.uprightHip;
-      const elevation = ped.y + (driving ? CABIN.hipHeight : (hip * (1 - fallen) + PEOPLE.downHip * fallen) * stature);
-      const across = driving ? CABIN.wheelX : 0, ahead = driving ? CABIN.hipZ : 0;
-      const sine = Math.sin(ped.yaw), cosine = Math.cos(ped.yaw);
-      const placeX = ped.x + across * cosine + ahead * sine, placeZ = ped.z - across * sine + ahead * cosine;
-      point.set(placeX, elevation, placeZ);
+      if (driving) {
+        const seat = vehicleSeatLayout(ped.vehicleKind ?? 'sedan');
+        turn.setFromEuler(cabin.set(ped.pitch ?? 0, ped.yaw, ped.roll ?? 0));
+        point.set(seat.seatX, seat.hipHeight, seat.hipZ).applyQuaternion(turn);
+        point.x += ped.x; point.y += ped.y; point.z += ped.z;
+      } else point.set(ped.x, ped.y + (hip * (1 - fallen) + PEOPLE.downHip * fallen) * stature, ped.z);
       if (!frustum.intersectsSphere(body)) return;
       const distance = Math.sqrt(distanceSquared);
       const wantNear = Boolean(crowd) && pedestrianSides(distance, driving ? PEOPLE.driverMetres : pedestrianDetailEnd(detail)).near;
@@ -265,6 +268,9 @@ export function buildPedestrianView(capacity: number, prepare?: (object: THREE.O
       slot.stride = ped.stride;
       slot.walking = ped.walking;
       slot.waiting = ped.waiting;
+      slot.vehicleKind = ped.vehicleKind;
+      slot.pitch = ped.pitch;
+      slot.roll = ped.roll;
       slot.look = ped.look;
       slot.accessory = ped.accessory;
       slot.dog = ped.dog;
@@ -280,9 +286,9 @@ export function buildPedestrianView(capacity: number, prepare?: (object: THREE.O
       slot.stature = stature;
       slot.shoulders = shoulders;
       slot.depth = depth;
-      slot.elevation = elevation;
-      slot.placeX = placeX;
-      slot.placeZ = placeZ;
+      slot.elevation = point.y;
+      slot.placeX = point.x;
+      slot.placeZ = point.z;
       slot.wantNear = wantNear;
       slot.useCrowd = false;
       slot.allowRagdoll = false;
@@ -360,7 +366,8 @@ export function buildPedestrianView(capacity: number, prepare?: (object: THREE.O
           const elevation = driving
             ? entry.elevation
             : entry.y + (((seated ? PEOPLE.seatedHip : PEOPLE.uprightHip) + bob) * (1 - entry.fallen) + PEOPLE.downHip * entry.fallen) * entry.stature;
-          turn.setFromAxisAngle(yAxis, entry.yaw);
+          if (driving) turn.setFromEuler(cabin.set(entry.pitch ?? 0, entry.yaw, entry.roll ?? 0));
+          else turn.setFromAxisAngle(yAxis, entry.yaw);
           turn.multiply(fall.setFromAxisAngle(xAxis, -entry.fallen * PEOPLE.fall - entry.flinch * 0.18));
           const size = driving ? CABIN.bodyScale : entry.stature;
           actor.compose(point.set(entry.placeX, elevation, entry.placeZ), turn, scale.set(entry.shoulders * size, size, entry.depth * size));

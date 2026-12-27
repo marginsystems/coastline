@@ -11,7 +11,7 @@ import { createPlayerState, launchPlayerRagdoll, MOVE, stepPlayerOnFoot, stepPla
 import type { Rng } from './rng.ts';
 import { canSee } from './sight.ts';
 import { IMPACT_RULES } from './vehicle-impacts.ts';
-import { carLocalToWorld, VEHICLE_SIM, type Vehicle } from './vehicles.ts';
+import { carLocalToWorld, seatWorld, VEHICLE_SIM, type Vehicle } from './vehicles.ts';
 import type { World } from './world.ts';
 import { sightRange, type Cop, type Police } from './world/police.ts';
 import { roadPointAt } from './world/roads.ts';
@@ -62,8 +62,9 @@ function takeWheel(unit: Unit): void {
 }
 
 function station(unit: Unit, actor: Officer, inside: boolean) {
+  if (inside) return seatWorld(unit.car, actor.side);
   const { car, air } = unit.car;
-  return carLocalToWorld(car, air.y, actor.side * (inside ? VEHICLE_SIM.seatLocalX : PATROL.stand), 0, inside ? VEHICLE_SIM.seatLocalZ : VEHICLE_SIM.doorLocalZ);
+  return carLocalToWorld(car, air.y, actor.side * PATROL.stand, 0, VEHICLE_SIM.doorLocalZ);
 }
 
 function sit(unit: Unit, actor: Officer) {

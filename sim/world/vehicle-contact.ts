@@ -1,4 +1,11 @@
 import { clamp } from '../math.ts';
+import { M } from '../dmath.ts';
+import type { Surface } from './world.ts';
+
+export const TYRES = {
+  earthGravity: 9.81,
+  surfaceGrip: { road: 1, grass: 0.69, sand: 0.66, water: 0.39 },
+} as const;
 
 export interface BoxOverlap {
   readonly nx: number;
@@ -67,6 +74,15 @@ export const VEHICLES = {
 } as const;
 
 export type VehicleKind = keyof typeof VEHICLES;
+
+export function slideRetention(speed: number, drag: number, tyreAcceleration: number, dt: number): number {
+  const scrub = tyreAcceleration * dt;
+  return speed <= scrub ? 0 : Math.min(M.exp(-drag * dt), 1 - scrub / speed);
+}
+
+export function trafficSlideRetention(kind: 'sedan' | 'ambulance' | 'cruiser', speed: number, drag: number, dt: number, surface: Surface): number {
+  return slideRetention(speed, drag, VEHICLES[kind].friction * TYRES.earthGravity * TYRES.surfaceGrip[surface], dt);
+}
 
 const CONTACT = { restitution: 0.08, bounceFrom: 3, friction: 0.24 } as const;
 

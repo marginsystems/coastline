@@ -100,12 +100,13 @@ export interface VehicleSeatLayout {
   readonly centered: boolean;
   readonly seatX: number;
   readonly seatY: number;
-  readonly seatZ: number;
   readonly hipHeight: number;
   readonly hipZ: number;
   readonly wheelX: number;
   readonly wheelY: number;
   readonly wheelZ: number;
+  readonly wheelRadius?: number;
+  readonly wheelRake?: number;
   readonly pedalX: number;
   readonly pedalY: number;
   readonly pedalZ: number;
@@ -115,7 +116,6 @@ const DEFAULT_SEAT: VehicleSeatLayout = {
   centered: false,
   seatX: 0.42,
   seatY: 0,
-  seatZ: 0.05,
   hipHeight: 0.438,
   hipZ: -0.22,
   wheelX: 0.365,
@@ -126,13 +126,38 @@ const DEFAULT_SEAT: VehicleSeatLayout = {
   pedalZ: 0.385,
 } as const;
 
-export const VEHICLE_SEATS: Readonly<Partial<Record<VehicleKind, VehicleSeatLayout>>> = {
-  jet: { centered: true, seatX: 0, seatY: 0.34, seatZ: 0.58, hipHeight: 0.76, hipZ: 0.48, wheelX: 0, wheelY: 1.04, wheelZ: 0.92, pedalX: 0, pedalY: 0.66, pedalZ: 1.08 },
-  ufo: { centered: true, seatX: 0, seatY: 0.48, seatZ: 0, hipHeight: 0.92, hipZ: -0.1, wheelX: 0, wheelY: 1.22, wheelZ: 0.34, pedalX: 0, pedalY: 0.82, pedalZ: 0.48 },
-  cart: { centered: true, seatX: 0, seatY: 0.22, seatZ: -0.05, hipHeight: 0.62, hipZ: -0.15, wheelX: 0, wheelY: 0.94, wheelZ: 0.34, pedalX: 0, pedalY: 0.52, pedalZ: 0.45 },
-  banana: { centered: true, seatX: 0, seatY: 0.14, seatZ: -0.08, hipHeight: 0.56, hipZ: -0.2, wheelX: 0, wheelY: 0.86, wheelZ: 0.24, pedalX: 0, pedalY: 0.46, pedalZ: 0.46 },
-  duck: { centered: true, seatX: 0, seatY: 0.68, seatZ: -0.15, hipHeight: 1.18, hipZ: -0.22, wheelX: 0, wheelY: 1.48, wheelZ: 0.22, pedalX: 0, pedalY: 1.02, pedalZ: 0.36 },
-  couch: { centered: true, seatX: 0, seatY: 0.36, seatZ: -0.14, hipHeight: 0.9, hipZ: -0.22, wheelX: 0, wheelY: 1.16, wheelZ: 0.28, pedalX: 0, pedalY: 0.68, pedalZ: 0.48 },
+type CabinPoint = readonly [x: number, y: number, z: number];
+
+function roadSeat(
+  [seatX, hipHeight, hipZ]: CabinPoint,
+  [wheelX, wheelY, wheelZ, wheelRadius, wheelRake]: readonly [...CabinPoint, radius: number, rake: number],
+  [pedalX, pedalY, pedalZ]: CabinPoint,
+): VehicleSeatLayout {
+  return {
+    centered: false,
+    seatX,
+    seatY: Math.max(0, hipHeight - DEFAULT_SEAT.hipHeight),
+    hipHeight, hipZ, wheelX, wheelY, wheelZ, wheelRadius, wheelRake, pedalX, pedalY, pedalZ,
+  };
+}
+
+export const VEHICLE_SEATS: Readonly<Record<VehicleKind, VehicleSeatLayout>> = {
+  coupe: DEFAULT_SEAT,
+  gt4rs: roadSeat([0.375, 0.36, -0.245], [0.355, 0.735, 0.15, 0.18, 0.24], [0.375, 0.285, 0.37]),
+  vantage: roadSeat([0.42, 0.445, -0.355], [0.425, 0.79, -0.025, 0.195, 0.41], [0.41, 0.335, 0.25]),
+  gts911: roadSeat([0.365, 0.425, -0.105], [0.345, 0.81, 0.24, 0.17, 0.28], [0.365, 0.33, 0.50]),
+  gt: roadSeat([0.345, 0.465, -0.06], [0.315, 0.835, 0.33, 0.165, 0.37], [0.345, 0.35, 0.545]),
+  suv: roadSeat([0.41, 0.755, 0.165], [0.39, 1.08, 0.44, 0.17, 0.35], [0.41, 0.57, 0.74]),
+  supercar: roadSeat([0.37, 0.385, 0.06], [0.345, 0.79, 0.34, 0.165, 0.4], [0.37, 0.275, 0.665]),
+  sedan: roadSeat([0.38, 0.51, 0.065], [0.34, 0.775, 0.305, 0.155, 0.5], [0.38, 0.40, 0.67]),
+  cruiser: roadSeat([0.38, 0.51, 0.028], [0.34, 0.775, 0.268, 0.155, 0.5], [0.38, 0.40, 0.633]),
+  ambulance: roadSeat([0.49, 0.975, 0.925], [0.49, 1.31, 1.28, 0.18, 0.4], [0.49, 0.785, 1.50]),
+  jet: { centered: true, seatX: 0, seatY: 0.34, hipHeight: 0.76, hipZ: 0.48, wheelX: 0, wheelY: 1.04, wheelZ: 0.92, pedalX: 0, pedalY: 0.66, pedalZ: 1.08 },
+  ufo: { centered: true, seatX: 0, seatY: 0.48, hipHeight: 0.92, hipZ: -0.1, wheelX: 0, wheelY: 1.22, wheelZ: 0.34, pedalX: 0, pedalY: 0.82, pedalZ: 0.48 },
+  cart: { centered: true, seatX: 0, seatY: 0.22, hipHeight: 0.62, hipZ: -0.15, wheelX: 0, wheelY: 0.94, wheelZ: 0.34, pedalX: 0, pedalY: 0.52, pedalZ: 0.45 },
+  banana: { centered: true, seatX: 0, seatY: 0.14, hipHeight: 0.56, hipZ: -0.2, wheelX: 0, wheelY: 0.86, wheelZ: 0.24, pedalX: 0, pedalY: 0.46, pedalZ: 0.46 },
+  duck: { centered: true, seatX: 0, seatY: 0.68, hipHeight: 1.18, hipZ: -0.22, wheelX: 0, wheelY: 1.48, wheelZ: 0.22, pedalX: 0, pedalY: 1.02, pedalZ: 0.36 },
+  couch: { centered: true, seatX: 0, seatY: 0.36, hipHeight: 0.9, hipZ: -0.22, wheelX: 0, wheelY: 1.16, wheelZ: 0.28, pedalX: 0, pedalY: 0.68, pedalZ: 0.48 },
 } as const;
 
 export function vehicleSeatLayout(kind: VehicleKind | undefined): VehicleSeatLayout {
