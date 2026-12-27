@@ -171,16 +171,22 @@ export interface CharacterSources {
 
 const yieldTask = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
+async function fetchMotionOverlay(): Promise<ArrayBuffer | null> {
+  const { motion } = await localAssets();
+  if (!motion) return null;
+  const response = await fetch(localMotionUrl(motion));
+  return response.ok ? response.arrayBuffer() : null;
+}
+
 async function loadMotionLibraryWithOverlay(): Promise<MotionLibrary> {
+  const overlayBytes = fetchMotionOverlay().catch(() => null);
   const baseResponse = await fetch(CHARACTER_SPEC.motionUrl);
   if (!baseResponse.ok) throw new Error('Motion library ' + baseResponse.status);
   const base = readMotionLibrary(await baseResponse.arrayBuffer());
-  const local = await localAssets();
-  if (!local.motion) return base;
+  const bytes = await overlayBytes;
+  if (!bytes) return base;
   try {
-    const overlayResponse = await fetch(localMotionUrl(local.motion));
-    if (!overlayResponse.ok) return base;
-    const overlay = readMotionLibrary(await overlayResponse.arrayBuffer(), false);
+    const overlay = readMotionLibrary(bytes, false);
     return mergeMotionLibraries(base, overlay);
   } catch {
     return base;

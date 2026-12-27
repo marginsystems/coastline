@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { wrapAngle } from '../../../sim/math.ts';
 import { buildCitizenWorld, type CitizenPhaseKind } from '../../../sim/world/citizens.ts';
+import { insideHome } from '../../../sim/world/households.ts';
 import { MALIBU } from '../../../sim/world/malibu.ts';
 import { buildWorld, pushOutOfBlocks } from '../../../sim/world/world.ts';
 import { createCitizenDogs, DOG_WALK, dogOf } from './citizen-dogs.ts';
@@ -107,4 +108,49 @@ test('a dog steps out of the way of a car and of its owner', () => {
   const box = { x: dog().x, z: dog().z, yaw: 0, halfWidth: 0.9, halfLength: 2.2, speed: 0, vx: 0, vz: 0 };
   dogs.step([owner], 3, DT, { world, vehicles: [box], obstacles: [], heightAt: () => 0 });
   assert.ok(Math.abs(dog().x - box.x) >= box.halfWidth || Math.abs(dog().z - box.z) >= box.halfLength);
+});
+
+test('a family pet sits on its own floor clear of furniture and leaves with the same owner', () => {
+  const person = citizens.find((profile) => profile.familyRole && dogOf(profile));
+  assert.ok(person);
+  const lot = world.houseLots[person.homeLotIndex];
+  assert.ok(lot);
+  const owner = { id: person.id, x: person.homeInsideX, z: person.homeInsideZ, yaw: 0, phase: 'at-home' as const, inVehicle: false };
+  const dogs = createCitizenDogs(citizens), ground = { world, vehicles: [], obstacles: [], heightAt: () => 0 };
+  for (let frame = 0; frame < 180; frame++) dogs.step([owner], frame * DT, DT, ground);
+  const pet = dogs.of(owner.id);
+  assert.ok(pet?.home && pet.sit > 0.9);
+  assert.ok(insideHome(lot, pet.x, pet.z, DOG_WALK.homeMargin));
+  assert.equal(pet.y, person.homeFloorY);
+  assert.equal(pushOutOfBlocks(world, pet.x, pet.z, DOG_WALK.radius, pet.y + DOG_WALK.floorLift, DOG_WALK.height), null);
+  dogs.step([{ ...owner, ...open, phase: 'walking-to-leisure' }], 3, DT, ground);
+  assert.equal(dogs.of(owner.id)?.home, false);
+  assert.equal(dogs.of(owner.id)?.breed, pet.breed);
+});
+
+test('two dogs notice each other, answer in turn, strain against their leads and settle', () => {
+  const [a, b] = citizens.filter(dogOf);
+  assert.ok(a && b);
+  const owners = [a, b].map(({ id }, i) => ({
+    id, phase: 'at-leisure' as const, x: open.x + (i ? 2.5 : -2.5), z: open.z, yaw: i ? -Math.PI / 2 : Math.PI / 2, inVehicle: false,
+  }));
+  const dogs = createCitizenDogs(citizens), ground = { world, vehicles: [], obstacles: [], heightAt: () => 0 };
+  const alerts: number[] = [];
+  const vehicle = { ...open, yaw: 0, halfWidth: 0.9, halfLength: 2.2, speed: 0, vx: 0, vz: 0 };
+  for (let frame = 0; frame < 60; frame++) {
+    dogs.step(owners, frame * DT, DT, { ...ground, vehicles: [vehicle] });
+    for (const owner of owners) assert.equal(dogs.of(owner.id)?.tension, 0);
+  }
+  for (let frame = 0; frame < 360; frame++) {
+    dogs.step(owners, 1 + frame * DT, DT, ground);
+    for (const owner of owners) {
+      const pet = dogs.of(owner.id);
+      assert.ok(pet);
+      assert.ok(Math.hypot(pet.x - owner.x, pet.z - owner.z) <= DOG_WALK.leash + 1e-6);
+      if (pet.alert && !alerts.includes(pet.owner)) alerts.push(pet.owner);
+      if (frame === 90) assert.ok((pet.tension ?? 0) > 0.95);
+      if (frame > 300) assert.ok(!pet.alert && (pet.tension ?? 0) < 0.01 && !pet.bark);
+    }
+  }
+  assert.deepEqual(alerts, [a.id, b.id]);
 });

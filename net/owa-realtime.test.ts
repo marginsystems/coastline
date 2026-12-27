@@ -276,6 +276,7 @@ test('connectOwaRealtime syncs optional loadout and vehicle class in profile upd
   const prevWin: unknown = Reflect.get(globalThis, 'window');
   const prevPerfNow = performance.now.bind(performance);
   let fakeNow = 10_000;
+  const outcomes: number[] = [];
   const receivedEvents: { readonly fromId: string; readonly event: OwaGameEvent }[] = [];
 
   Reflect.set(globalThis, 'WebSocket', MockRealtimeSocket);
@@ -295,6 +296,7 @@ test('connectOwaRealtime syncs optional loadout and vehicle class in profile upd
       {
         onOnline() {},
         onDrop() {},
+        onResident(result) { outcomes.push(result.id); },
         onEvent(fromId, _fromName, event) {
           receivedEvents.push({ fromId, event });
         },
@@ -429,6 +431,15 @@ test('connectOwaRealtime syncs optional loadout and vehicle class in profile upd
         e: { k: 'tdet', tk: 'smoke', x: 15, y: 0, z: 14, r: 7.2 },
       }),
     });
+    const report = { k: 'shot', w: 'ar', resident: 12, ox: 0, oy: 1, oz: 0, tx: 2, ty: 1, tz: 3, hs: 0, imp: 'a' } as const;
+    assert.equal(client.sendEvent(report), true);
+    assert.deepEqual(sock.sent.at(-1), { t: 'event', e: report });
+    for (const message of [
+      { t: 'event', from: 'p2', e: { k: 'resident', result: [5, 2] } },
+      { t: 'resident', layout: 'other', result: [9, 2] },
+      { t: 'resident', layout: 'lamp4', result: [12, 2] },
+    ]) sock.emit('message', { data: JSON.stringify(message) });
+    assert.deepEqual(outcomes, [12]);
     assert.equal(receivedEvents.length, 2);
     assert.equal(receivedEvents[0]?.event.k, 'throw');
     assert.equal(receivedEvents[1]?.event.k, 'tdet');

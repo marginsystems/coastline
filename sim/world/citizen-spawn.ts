@@ -129,7 +129,7 @@ export function promoteNearby(
   const scored: ScoredCandidate[] = [];
 
   for (const id of candidates) {
-    if (sim.active.has(id) || sim.hijackedIds.has(id)) continue;
+    if (sim.active.has(id) || sim.hijackedIds.has(id) || sim.deceased.has(id)) continue;
     const profile = sim.registry.citizens[id];
     if (!profile) continue;
     const memory = sim.memories.get(id);

@@ -6,6 +6,7 @@ const CONTROLS: readonly (readonly [string, string])[] = [
   ['W A S D', 'Drive · Move'],
   ['Mouse', 'Aim · Look'],
   ['F', 'Enter · Exit car'],
+  ['Enter', 'Talk to a nearby resident'],
   ['Space', 'Handbrake · Jump'],
   ['Shift', 'Nitro · Sprint'],
   ['V', 'Hold zoom · Car camera'],

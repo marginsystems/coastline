@@ -1,3 +1,5 @@
+import { stepIndoorLife } from './indoor-life.ts';
+import { stepConversation } from './citizen-interaction.ts';
 import { DIRECT, directBlocked, directDrive } from './direct-driver.ts';
 import { DIRECT_WEIGHTS } from './direct-weights.ts';
 import { trafficPolicy } from './traffic-network.ts';
@@ -119,6 +121,7 @@ function stepActiveAgent(
     return;
   }
 
+  if (stepConversation(agent, dt) || (agent.defending && agent.phase === 'at-home')) return;
   const isReserved = sim.reservedIds.has(agent.id);
 
   if (isDrivingPhase(agent.phase) && agent.inVehicle) {
@@ -271,7 +274,9 @@ function stepActiveAgent(
   }
 
   const carStranded = memory && memory.carWreckedUntilMinute > totalMinutes;
-  if (agent.phase === 'at-leisure' && !carStranded) {
+  if (agent.phase === 'at-home' || agent.phase === 'at-work') {
+    stepIndoorLife(world, sim.active, agent, dt);
+  } else if (agent.phase === 'at-leisure' && !carStranded) {
     const walkSpeed = CITIZENS.walkSpeedMs * behavior.walkSpeedScale;
     if (!agent.panicDisplaced) {
       agent.transitionProgress = resolveStrollProgressStep(agent.transitionProgress, dt, agent.profile.leisureLoop.totalLength, walkSpeed);
@@ -287,6 +292,8 @@ function stepActiveAgent(
   const fresh = evaluateCitizen(sim.registry, agent.id, totalMinutes, memory);
   if (fresh.phase !== agent.phase && arrivalOf(fresh.phase) !== agent.phase) {
     const prevPhase = agent.phase;
+    agent.routine = undefined;
+    agent.action = undefined;
     agent.phase = fresh.phase;
     agent.tripKind = fresh.tripKind;
     agent.inVehicle = fresh.inVehicle;
@@ -513,6 +520,7 @@ export function damageCitizenVehicle(
 
 export function isDrivewayCarVisible(sim: CitizenSim, homeLotIndex: number, totalMinutes: number = sim.lastTotalMinutes): boolean {
   const ownerId = sim.registry.homePrimaryByLot.get(homeLotIndex), owner = ownerId === undefined ? undefined : sim.active.get(ownerId);
+  if (ownerId !== undefined && sim.deceased.has(ownerId)) return sim.deceased.get(ownerId) === 'home';
   if (owner && (sim.memories.get(owner.id)?.carWreckedUntilMinute ?? 0) <= totalMinutes) {
     return carLocationForPhase(owner.phase, owner.inVehicle, owner.wrecked) === 'home';
   }

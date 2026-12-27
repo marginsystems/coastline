@@ -291,7 +291,11 @@ test('hijacking a citizen car hides it from colliders and spawns an evicted driv
   activity.offerWalkers((pose) => walked.push({ x: pose.x, z: pose.z }), 0, startX, startZ);
   assert.ok(walked[0] && Math.hypot(walked[0].x - startX, walked[0].z - startZ) > 1.5, 'evicted driver must walk toward sidewalk instead of freezing');
 
-  activity.setOnline(false);
+  const struck = activity.bumpWalkers(walked[0].x, walked[0].z, 0, 28, 0, 28, 501);
+  assert.equal(struck?.citizenId, 55);
+  assert.equal(struck?.fatal, 1);
+  assert.equal(activity.sim.deceased.get(55), 'none');
+  activity.setOnline(false, true);
   const commuter = activity.sim.registry.citizens.find((c) => c.id >= 2 && isWorkDay(c.schedule, 0));
   assert.ok(commuter);
   const driveMin = commuter.schedule.departMin + commuter.commuteDurationMin * 0.5;
@@ -300,8 +304,11 @@ test('hijacking a citizen car hides it from colliders and spawns an evicted driv
   activity.step(driveMin, 50, 0.25, onTheRoad.x + 40, onTheRoad.z, [], 60);
   const activeDriver = [...activity.sim.active.values()].find((a) => a.inVehicle);
   assert.ok(activeDriver);
+  const beforePush = activeDriver.vx;
+  assert.ok(activity.applyRemoteImpulse(activeDriver.id, beforePush > 0 ? -2 : 2, 0, 0));
+  assert.notEqual(activeDriver.vx, beforePush);
   activity.hijackVehicle(activeDriver.id, activeDriver.x, activeDriver.z, activeDriver.yaw, true, driveMin, true);
-  assert.equal(activity.sim.active.has(activeDriver.id), false, 'offline hijack must remove citizen from active driving sim so no duplicate stands in road');
+  assert.equal(activity.sim.active.has(activeDriver.id), false, 'a locally simulated hijack removes the driver from traffic');
   activity.dispose();
 });
 

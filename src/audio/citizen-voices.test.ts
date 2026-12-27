@@ -93,6 +93,20 @@ test('only the robbed driver protests, and talking to someone gets an answer', (
   assert.deepEqual(quiet.spoke, [4]);
 });
 
+test('dogs pulling at each other bark once from the nearer dog without starting a panic', () => {
+  const { said, spoke, run } = street([
+    person(1, -9, 1, { voice: 'big-dog', barking: true, calm: false }),
+    person(2, 6, 1, { voice: 'small-dog', barking: true, calm: false }),
+    person(3, 0, 3),
+  ]);
+  run(4);
+  assert.deepEqual(spoke, [2]);
+  assert.match(said[0]?.url ?? '', /dog-alert-1/);
+  assert.ok((said[0]?.pan ?? 0) < 0);
+  run(0.1, { talking: true });
+  assert.deepEqual(spoke, [2, 3]);
+});
+
 test('voices fade and dull with distance', () => {
   const near = voiceMix(2, 'greet', false), far = voiceMix(15, 'greet', false);
   assert.ok(near.volume > far.volume * 3 && near.cutoffHz > far.cutoffHz);

@@ -4,7 +4,7 @@ import { computeStereoPan, type ListenerAxes } from './spatial-audio.ts';
 import { SPEECH, type SpeechChannel } from './speech-channel.ts';
 
 export const CITIZEN_VOICES = {
-  greetReach: 5.5, dogGreetReach: 3.4,
+  greetReach: 5.5, dogGreetReach: 3.4, barkReach: 15,
   greetDriveReach: 6.5, greetDriveSpeed: 3,
   greetBehind: -0.2,
   answerReach: 8,
@@ -30,6 +30,7 @@ export interface VoiceSpeaker {
   yaw: number;
   calm: boolean;
   withDog: boolean;
+  barking?: boolean;
   atHarbor: boolean;
 }
 
@@ -88,7 +89,7 @@ export function createCitizenVoices(audio: VoicePlayer, channel: SpeechChannel, 
     heard.set(line.id, now);
     (moment === 'greet' ? greeted : upset).set(speaker.id, now);
     greetAt = now + CITIZEN_VOICES.greetGap;
-    if (moment !== 'greet') urgentAt = now + CITIZEN_VOICES.urgentGap;
+    if (moment !== 'greet' && !speaker.barking) urgentAt = now + CITIZEN_VOICES.urgentGap;
     onSpeak?.(speaker);
     const { name } = speaker;
     audio.say?.(lineUrl(line.id), { volume: volume * lineGain(line.level), rate, pan, cutoffHz }, () => {
@@ -139,10 +140,20 @@ export function createCitizenVoices(audio: VoicePlayer, channel: SpeechChannel, 
         }
         return;
       }
-      if (now < uneasyUntil || !channel.quietFor(0) || (!asked && now < greetAt)) return;
+      if (now < uneasyUntil || !channel.quietFor(0)) return;
+      const nearby: readonly VoiceSpeaker[] = Array.isArray(speakers) ? speakers : Array.from(speakers);
+      if (!asked && now >= urgentAt && nearby.some((speaker) => speaker.barking)) {
+        const alert = nearest(nearby, 'threat', x, z, (speaker) =>
+          speaker.barking && isDogVoice(speaker.voice) && since(upset, speaker.id) >= CITIZEN_VOICES.urgentAgain ? CITIZEN_VOICES.barkReach : -1);
+        if (alert) {
+          speak(alert.speaker, alert.line, 'threat');
+          return;
+        }
+      }
+      if (!asked && now < greetAt) return;
       if (driving && speed > CITIZEN_VOICES.greetDriveSpeed) return;
       const wait = asked ? CITIZEN_VOICES.answerAgain : CITIZEN_VOICES.greetAgain;
-      const found = nearest(speakers, 'greet', x, z, (speaker) => {
+      const found = nearest(nearby, 'greet', x, z, (speaker) => {
         if (!speaker.calm || since(greeted, speaker.id) < wait) return -1;
         const toX = x - speaker.x, toZ = z - speaker.z, away = Math.hypot(toX, toZ) || 1;
         const facing = (Math.sin(speaker.yaw) * toX + Math.cos(speaker.yaw) * toZ) / away;

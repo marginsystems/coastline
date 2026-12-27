@@ -23,7 +23,8 @@ import type { FootHitCandidate, TrafficFootHit } from './town-activity.ts';
 export const CITIZEN_SHOT = {
   walkerRadius: 0.34,
   walkerHeight: 1.72,
-  seatedHeight: 1.04,
+  proneHeight: 0.51,
+  proneRadius: 0.46,
   headShare: 0.78,
   headMult: 1.5,
   walkerMaxHp: 100,
@@ -62,6 +63,7 @@ export interface CitizenWalkerShotHit {
   readonly damage: number;
   readonly headshot: boolean;
   readonly killed: boolean;
+  readonly seated?: boolean;
   readonly ivx?: number;
   readonly ivz?: number;
   readonly iyr?: number;
@@ -233,13 +235,13 @@ export function findNearestCitizenHudInfo(
   };
   if (online) {
     for (const r of remotes.values()) {
-      if (r.phase === 'sleeping') continue;
+      if (r.phase === 'sleeping' || sim.deceased.has(r.id)) continue;
       consider(sim.registry.citizens[r.id]?.name ?? `Citizen #${r.id}`, r.activityLabel, r.moodTag, r.energy, r.stress, r.aggression, r.delayMinutes, r.x, r.z);
     }
     return best;
   }
   for (const a of sim.active.values()) {
-    if (a.phase === 'sleeping') continue;
+    if (a.phase === 'sleeping' || sim.deceased.has(a.id)) continue;
     consider(a.profile.name, a.activityLabel, a.moodTag, a.energy, a.stress, a.aggression, a.delayMinutes, a.x, a.z);
   }
   return best;
@@ -383,6 +385,7 @@ export function shootCitizenWalkerQuery(
   maxDist: number,
   damage: number,
   totalMinutes: number,
+  fatal = false,
 ): CitizenWalkerShotHit | null {
   let bestDist = maxDist;
   let bestHit: {
@@ -397,9 +400,17 @@ export function shootCitizenWalkerQuery(
   } | null = null;
 
   const testTarget = (citizenId: number, fallKey: number, x: number, baseY: number, z: number, height: number, isCitizen: boolean): void => {
+    if (sim.deceased.has(citizenId)) return;
     const existingFall = walkerFalls.get(fallKey);
-    if (existingFall && existingFall.down > 0) return;
-    const hit = rayHitsCylinder(origin, dir, bestDist, x, baseY, z, height, CITIZEN_SHOT.walkerRadius);
+    const prone = existingFall && existingFall.down > 0 ? existingFall : undefined;
+    if (prone) {
+      if (!fatal || prone.fatal) return;
+      x = prone.x;
+      z = prone.z;
+      baseY = prone.y;
+      height = CITIZEN_SHOT.proneHeight;
+    }
+    const hit = rayHitsCylinder(origin, dir, bestDist, x, baseY, z, height, prone ? CITIZEN_SHOT.proneRadius : CITIZEN_SHOT.walkerRadius);
     if (!hit || hit.t >= bestDist) return;
     bestDist = hit.t;
     bestHit = { citizenId, fallKey, x, baseY, z, hitY: origin.y + dir.y * hit.t, height, isCitizen };
@@ -441,12 +452,13 @@ export function shootCitizenWalkerQuery(
     readonly height: number;
     readonly isCitizen: boolean;
   } = bestHit;
-  const headshot = target.hitY >= target.baseY + target.height * CITIZEN_SHOT.headShare;
+  const prone = (walkerFalls.get(target.fallKey)?.down ?? 0) > 0;
+  const headshot = !prone && target.hitY >= target.baseY + target.height * CITIZEN_SHOT.headShare;
   const dealt = Math.max(1, Math.round(headshot ? damage * CITIZEN_SHOT.headMult : damage));
-  const prevHp = walkerHp.get(target.fallKey) ?? CITIZEN_SHOT.walkerMaxHp;
-  const nextHp = Math.max(0, prevHp - dealt);
-  const killed = prevHp > 0 && nextHp <= 0;
-  walkerHp.set(target.fallKey, killed ? CITIZEN_SHOT.walkerMaxHp : nextHp);
+  const prevHp = walkerHp.get(target.citizenId) ?? CITIZEN_SHOT.walkerMaxHp;
+  const nextHp = fatal ? 0 : Math.max(0, prevHp - dealt);
+  const killed = nextHp <= 0;
+  walkerHp.set(target.citizenId, nextHp);
   walkerFlinches.set(target.fallKey, CITIZEN_SHOT.flinchSeconds);
 
   const flatLen = Math.hypot(dir.x, dir.z) || 1;
@@ -466,8 +478,8 @@ export function shootCitizenWalkerQuery(
     CITIZEN_SHOT.bulletImpulseSpeed,
     killed,
   );
-  if (!online && target.isCitizen) {
-    interruptCitizen(sim, target.citizenId, killed ? 90 : 35, 35, 40, totalMinutes, true);
+  if (!online && target.isCitizen && !killed) {
+    interruptCitizen(sim, target.citizenId, 35, 35, 40, totalMinutes, true);
   }
   const fall = launched ? walkerFalls.get(target.fallKey) : undefined;
   return {
@@ -479,8 +491,8 @@ export function shootCitizenWalkerQuery(
     damage: dealt,
     headshot,
     killed,
-    ivx: fall?.vx,
-    ivz: fall?.vz,
+    ivx: prone ? pushX : fall?.vx,
+    ivz: prone ? pushZ : fall?.vz,
     iyr: fall?.spin,
   };
 }

@@ -2,6 +2,7 @@ import { rayHitsCylinder } from '../../../sim/combat.ts';
 import { smoothstep } from '../../../sim/math.ts';
 import type { Vec3 } from '../../../sim/vec.ts';
 import { TOWN, type PedestrianBody } from '../../../sim/world/town.ts';
+import { CITIZEN_SHOT } from './citizen-activity-queries.ts';
 import type { CoastalPose } from './coastal-people.ts';
 
 const RESPONSE = { impulse: 1.65, radius: 0.28, seated: 1.04, peak: 0.105, release: 0.52 } as const;
@@ -19,17 +20,20 @@ export function createPedestrianImpact() {
       for (const [key, start] of reactions) if (now - start >= RESPONSE.release || now < start) reactions.delete(key);
     },
     observe(key: number, pose: CoastalPose, seated: boolean, person?: PedestrianBody) {
-      if (!person?.down) candidates.push({ key, pose: person ?? { x: pose.x, y: pose.y, z: pose.z }, person, seated });
+      candidates.push({ key, pose: person ?? { x: pose.x, y: pose.y, z: pose.z }, person, seated });
       const start = reactions.get(key);
       if (start === undefined) return 0;
       return smoothstep(0, RESPONSE.peak, now - start) * (1 - smoothstep(RESPONSE.peak, RESPONSE.release, now - start));
     },
-    hit(origin: Vec3, direction: Vec3, limit: number) {
+    hit(origin: Vec3, direction: Vec3, limit: number, alive?: (key: number) => boolean) {
       let nearest: Visible | undefined;
       let distance = limit;
       for (const candidate of candidates) {
+        if (alive && !alive(candidate.key)) continue;
+        const prone = (candidate.person?.down ?? 0) > 0;
         const { x, y, z } = candidate.pose;
-        const hit = rayHitsCylinder(origin, direction, distance, x, y, z, candidate.seated ? RESPONSE.seated : TOWN.pedHeight, RESPONSE.radius);
+        const height = prone ? CITIZEN_SHOT.proneHeight : candidate.seated ? RESPONSE.seated : TOWN.pedHeight;
+        const hit = rayHitsCylinder(origin, direction, distance, x, y, z, height, prone ? CITIZEN_SHOT.proneRadius : RESPONSE.radius);
         if (!hit || hit.t >= distance) continue;
         distance = hit.t;
         nearest = candidate;

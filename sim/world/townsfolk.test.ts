@@ -3,6 +3,7 @@ import test from 'node:test';
 import { createCitizenSim, encodeCitizenSnapshots, stepCitizens } from './citizen-sim.ts';
 import { CITIZEN_SYNC, decodeCitizenSnapshot } from './citizen-sync.ts';
 import { buildCitizenWorld, evaluateCitizen } from './citizens.ts';
+import { householdOf } from './households.ts';
 import { MALIBU } from './malibu.ts';
 import { onAnyRoad } from './roads.ts';
 import { TOWNSFOLK } from './townsfolk.ts';
@@ -48,7 +49,10 @@ test('poles and planters do not empty the shopping streets', () => {
 
 test('people are about in the morning when the game opens, and gone in the dead of night', () => {
   const outAt = (hour: number): number => folk.filter(({ id }) => evaluateCitizen(registry, id, hour * 60).phase === 'at-leisure').length;
-  assert.equal(outAt(7.8), folk.length);
+  const breakfast = folk.filter(({ id }) => evaluateCitizen(registry, id, 7.8 * 60).phase === 'at-home');
+  assert.ok(breakfast.length > 0 && breakfast.length < folk.length * 0.25);
+  assert.ok(breakfast.every((profile) => profile.familyRole && householdOf(registry, profile.id).length > 1));
+  assert.equal(outAt(7.8) + breakfast.length, folk.length);
   assert.equal(outAt(14), folk.length);
   assert.equal(outAt(3), 0);
   const evening = outAt(22);
@@ -113,9 +117,32 @@ test('a crowd never pushes a nearby car out of what a player is sent', () => {
 });
 
 test('a walker out of sight covers ground at walking speed on the game clock', () => {
-  const profile = folk[0];
+  const profile = folk.find(({ id }) => evaluateCitizen(registry, id, 12 * 60).phase === 'at-leisure');
   assert.ok(profile);
   const progress = (minutes: number): number => evaluateCitizen(registry, profile.id, 12 * 60 + minutes).progress;
   const seconds = 5, share = (progress(seconds * WORLD_CLOCK.defaultScale / 60) - progress(0) + 1) % 1;
   assert.ok(Math.abs(share * profile.leisureLoop.totalLength / seconds - TOWNSFOLK.walkSpeedMs) < 0.01);
+});
+
+test('partners, siblings and adult children have their own identities, places and daily walks', () => {
+  assert.ok(registry.households.size > 200);
+  const roles = new Set<string>();
+  for (const [lot, members] of registry.households) {
+    assert.equal(members[0]?.id, registry.homePrimaryByLot.get(lot));
+    assert.equal(new Set(members.map((p) => p.name)).size, members.length);
+    assert.equal(new Set(members.map((p) => p.seed)).size, members.length);
+    for (const member of members.slice(1)) {
+      assert.ok(member.familyRole);
+      roles.add(member.familyRole);
+      assert.equal(householdOf(registry, member.id), members);
+      assert.equal(member.homeLotIndex, lot);
+      assert.equal(member.homeDoorId, members[0]?.homeDoorId);
+      const home = evaluateCitizen(registry, member.id, 3 * 60);
+      assert.equal(home.phase, 'sleeping');
+      assert.equal(home.x, member.homeInsideX);
+      assert.equal(home.z, member.homeInsideZ);
+      assert.equal(evaluateCitizen(registry, member.id, 14 * 60).phase, 'at-leisure');
+    }
+  }
+  assert.deepEqual(roles, new Set(['spouse', 'sibling', 'adult-child']));
 });

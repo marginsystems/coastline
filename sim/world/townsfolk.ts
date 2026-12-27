@@ -4,6 +4,7 @@ import { createRng, type Rng } from '../rng.ts';
 import type { ParkingStall, StrollLoop, StrollSample } from './citizen-parking.ts';
 import type { CitizenSchedule } from './citizen-schedule.ts';
 import type { CitizenProfile, VirtualCitizenState } from './citizens.ts';
+import { awakeAtHome, homeForLunch } from './households.ts';
 import { onAnyRoad, type Road } from './roads.ts';
 import { decomposeWorldTime, WORLD_CLOCK } from './world-clock.ts';
 import { pushOutOfBlocks, sandStartAt, shoreAt, type World } from './world.ts';
@@ -132,11 +133,15 @@ function beachWalks(world: World, rng: Rng): StrollLoop[] {
 }
 
 export function planTownsfolkWalks(world: World, seed: number = TOWNSFOLK.seed): StrollLoop[] {
-  const rng = createRng(world.map.seed + seed), walks: StrollLoop[] = [];
+  return Array.from(townsfolkWalks(world, seed));
+}
+
+export function* townsfolkWalks(world: World, seed: number = TOWNSFOLK.seed): Generator<StrollLoop> {
+  const rng = createRng(world.map.seed + seed);
   for (const road of world.roads) {
-    if (road.kind === 'street') for (const side of [1, -1] as const) walks.push(...pavementWalks(world, road, side, rng));
+    if (road.kind === 'street') for (const side of [1, -1] as const) yield* pavementWalks(world, road, side, rng);
   }
-  return [...walks, ...beachWalks(world, rng)];
+  yield* beachWalks(world, rng);
 }
 
 const IDLE_SCHEDULE: CitizenSchedule = {
@@ -164,7 +169,17 @@ export function townsfolkProfile(id: number, name: string, seed: number, loop: S
 
 export function evaluateOuting(profile: CitizenProfile, outing: TownsfolkOuting, totalMinutes: number, stroll: (loop: StrollLoop, progress: number) => StrollSample): VirtualCitizenState {
   const minute = decomposeWorldTime(totalMinutes).minuteOfDay;
-  const out = minute >= outing.fromMinute && minute < outing.untilMinute;
+  const lunch = homeForLunch(profile, minute);
+  const out = minute >= outing.fromMinute && minute < outing.untilMinute && !lunch;
+  if (!out && profile.familyRole) {
+    const awake = awakeAtHome(profile, minute);
+    return {
+      citizenId: profile.id, phase: awake ? 'at-home' : 'sleeping', tripKind: 'leisure',
+      x: profile.homeInsideX, z: profile.homeInsideZ, yaw: profile.homeRoadYaw, speed: 0, inVehicle: false, indoor: true,
+      carAtHome: false, carLocation: 'none', routeId: null, routeS: 0, routeDirection: 1, doorId: profile.homeDoorId, progress: 0,
+      activityLabel: !awake ? 'Sleeping at home' : lunch ? 'Home for lunch' : 'At home with family',
+    };
+  }
   const lapSeconds = profile.leisureLoop.totalLength / TOWNSFOLK.walkSpeedMs;
   const lapMinutes = lapSeconds * WORLD_CLOCK.defaultScale / TOWNSFOLK.secondsPerMinute;
   const progress = mod(outing.phase + totalMinutes / lapMinutes, 1);

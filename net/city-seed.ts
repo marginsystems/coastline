@@ -15,6 +15,7 @@ export function readAgent(sim: CitizenSim, row: number[]): MaterializedCitizen |
   if (!snap || !profile) return;
   const [route = -1, routeS = 0, direction, transitionProgress = 0, integrity = 0, shoveTimer = 0,
     indoor, leisure, blockedSeconds = 0, wreckAgeSeconds = 0, bypassOffset = 0, stride = 0] = row.slice(17);
+  if (sim.deceased.has(snap.id) && !(snap.inVehicle && snap.wrecked && integrity === 0 && sim.deceased.get(snap.id) === 'none')) return;
   if (!Number.isInteger(route) || (route !== -1 && !sim.registry.routes[route]) ||
       (direction !== 1 && direction !== -1) || !valid(integrity, 0, 140) || !valid(transitionProgress, 0, 1.01) ||
       Math.hypot(snap.vx, snap.vz) > 110 || !valid(snap.speed, 0, 110) || !valid(shoveTimer, 0, 3) ||

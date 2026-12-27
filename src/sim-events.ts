@@ -8,7 +8,7 @@ import { activeWeapon } from '../sim/inventory.ts';
 import { VEHICLE_SIM } from '../sim/vehicles.ts';
 import type { ThrowableKind } from '../sim/throwables.ts';
 import type { Vec3 } from '../sim/vec.ts';
-import { WEAPONS } from '../sim/weapons.ts';
+import { WEAPONS, type WeaponId } from '../sim/weapons.ts';
 import { WORLD_PHYS } from '../sim/world.ts';
 import { copWitnesses, reportCrime, type Crime } from '../sim/world/police.ts';
 import type { PursuitDispatchTone } from '../sim/world/pursuit-tactics.ts';
@@ -75,7 +75,8 @@ export interface SimEventSink {
   onPlayerKilled?(info: PlayerKillInput): void;
   onShotConvoy?(origin: Vec3, dir: Vec3, maxDist: number, damage: number): ConvoyShotResult | null;
   onShotCitizenVehicle?(origin: Vec3, dir: Vec3, maxDist: number, damage: number): (ConvoyShotResult & { readonly distance?: number; readonly parked?: boolean }) | null;
-  onShotCitizenWalker?(origin: Vec3, dir: Vec3, maxDist: number, damage: number): {
+  onShotCitizenWalker?(origin: Vec3, dir: Vec3, maxDist: number, damage: number, weapon?: WeaponId): {
+    readonly relayed?: boolean;
     readonly citizenId: number;
     readonly x: number;
     readonly y: number;
@@ -262,6 +263,7 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
       let convoyHit: ConvoyShotResult | null = null;
       let citizenVehicleHit: (ConvoyShotResult & { readonly distance?: number; readonly parked?: boolean }) | null = null;
       let walkerHit: {
+        readonly relayed?: boolean;
         readonly citizenId: number;
         readonly x: number;
         readonly y: number;
@@ -279,7 +281,7 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
         const shotDir = { x: dx / dist, y: dy / dist, z: dz / dist };
         convoyHit = s.onShotConvoy?.(shotOrigin, shotDir, shotLimit, def.damage) ?? null;
         if (!convoyHit) {
-          walkerHit = s.onShotCitizenWalker?.(shotOrigin, shotDir, shotLimit, def.damage) ?? null;
+          walkerHit = s.onShotCitizenWalker?.(shotOrigin, shotDir, shotLimit, def.damage, evt.weapon) ?? null;
           if (!walkerHit) {
             citizenVehicleHit = s.onShotCitizenVehicle?.(shotOrigin, shotDir, shotLimit, def.damage) ?? null;
           }
@@ -288,7 +290,7 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
           trafficHit = s.activity.shootTraffic(shotOrigin, shotDir, trafficLimit, def.damage, dist);
         }
       }
-      if (walkerHit) {
+      if (walkerHit && walkerHit.damage > 0) {
         const { citizenId, x, y, z, damage, headshot, killed } = walkerHit;
         const tier: DamageTier = killed ? (headshot ? 'headKill' : 'kill') : headshot ? 'head' : 'body';
         s.fx.spawnTracer(ox, oy, oz, x, y, z, headshot, evt.weapon);
@@ -299,7 +301,7 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
         s.combatSfx.playHit(headshot, killed);
         s.onGunfire?.(x, z);
         reportCitizenCrime(s, killed ? 'hit-cop' : 'hit-traffic', true);
-        s.pvp?.relayLocalEvent(evt, x, y, z, 'a', headshot);
+        if (!walkerHit.relayed) s.pvp?.relayLocalEvent(evt, x, y, z, 'a', headshot);
       } else if (convoyHit || citizenVehicleHit) {
         const hit = convoyHit ?? citizenVehicleHit;
         if (hit) {
@@ -323,9 +325,12 @@ export function dispatchSimEvents(events: readonly SimEvent[], s: SimEventSink):
         s.fx.spawnTracer(ox, oy, oz, x, y, z, false, evt.weapon);
         if (s.fx.spawnSurfaceImpact) s.fx.spawnSurfaceImpact(x, y, z, dx, dy, dz, 'flesh', false, s.sim.world.groundAt(x, z), false);
         else s.fx.spawnImpactSparks(x, y, z, 6, 0xff6b5b);
-        s.damageNumbers.spawn(`ped-${index}`, x, y, z, def.damage, 'body');
-        s.onFootHud.flashHit('body');
-        s.combatSfx.playHit(false, false);
+        const killed = index < 0;
+        s.damageNumbers.spawn(`ped-${index}`, x, y, z, def.damage, killed ? 'kill' : 'body');
+        s.onFootHud.flashHit(killed ? 'kill' : 'body');
+        s.combatSfx.playHit(false, killed);
+        s.onGunfire?.(x, z);
+        reportCitizenCrime(s, killed ? 'hit-cop' : 'hit-traffic', true);
         s.pvp?.relayLocalEvent(evt, x, y, z, 'a', false);
       } else if (trafficHit) {
         const { index, x, y, z, destroyed } = trafficHit;

@@ -44,6 +44,9 @@ test('a walker with a high number strides like any other instead of gliding', as
     });
   }
   assert.equal(far.count, 2);
+  const hit = activity.shootTraffic({ x: 1, y: 1, z: 57 }, { x: 0, y: 0, z: 1 }, 5, 30);
+  assert.equal(hit?.index, 1880);
+  assert.ok(hit?.pedestrian);
   const legs = far.geometry.getAttribute('aLegs');
   assert.ok(Math.abs(legs.getX(0) - legs.getZ(0)) > 0.3, 'the first walker is not striding');
   for (const axis of ['getX', 'getY', 'getZ', 'getW'] as const) assert.ok(Math.abs(legs[axis](0) - legs[axis](1)) < 1e-6);

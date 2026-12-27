@@ -1,5 +1,5 @@
 import { clamp } from '../math.ts';
-import { buildGraph, findRoute, spotNear, type RoadGraph, type Route } from './gps.ts';
+import { roadGraphFor, findRoute, spotNear, type Route } from './gps.ts';
 import { pushOutOfBlocks, type World } from './world.ts';
 import { VEHICLES } from './vehicle-contact.ts';
 
@@ -8,7 +8,6 @@ const NAV = {
   cornerCos: 0.86, turnSpeed: 7, braking: 15, turnMargin: 8, routeScan: 65, maxDetour: 1.8,
 } as const;
 
-const graphs = new WeakMap<World, RoadGraph>();
 type Point = { x: number; z: number };
 export type PursuitPlan = { route: Route | null; remaining: number; index: number };
 
@@ -16,12 +15,7 @@ export type PursuitPlan = { route: Route | null; remaining: number; index: numbe
 export function pursuitRoute(world: World, from: Point, to: Point) {
   const start = spotNear(world, from.x, from.z), goal = spotNear(world, to.x, to.z);
   if (!start || !goal) return null;
-  let graph = graphs.get(world);
-  if (!graph) {
-    graph = buildGraph(world);
-    graphs.set(world, graph);
-  }
-  return findRoute(graph, start, goal);
+  return findRoute(roadGraphFor(world), start, goal);
 }
 
 export function interceptRoute(world: World, from: Point, to: Point, range: number) {

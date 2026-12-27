@@ -19,6 +19,8 @@ export const DOG_GAIT = {
   pantRate: 13,
   sitFootReach: 0.2,
   sitHockAngle: -1.28,
+  braceDrop: 0.045, bracePitch: 0.06, braceStance: 0.065,
+  focusLead: 0.42, alertTail: 0.29, barkBeats: 2,
 } as const;
 
 export interface DogPose {
@@ -32,6 +34,8 @@ export interface DogPose {
   readonly turnRate: number;
   readonly excitement: number;
   readonly bark: number;
+  readonly tension?: number;
+  readonly focusYaw?: number;
   readonly seed: number;
 }
 
@@ -147,8 +151,10 @@ export function createDogRig(breed: DogBreed, geometry: THREE.BufferGeometry, ma
       const stride = dogStride(breed, dog.speed), trot = smoothstep(DOG_GAIT.trotFrom, DOG_GAIT.trotFull, dog.speed);
       const bounce = Math.cos(dog.stride * Math.PI * 4 + 0.6) * DOG_GAIT.bounce * shape.tall * 1.75 * move * lerp(0.4, 1, trot);
       const breath = Math.sin(clock * 2.6) * 0.0025 * (1 - move);
-      const pitch = lerp(0, sitPitch, sit);
-      const bodyY = lerp(bodyHome[1] - 0.014 * shape.tall * move + bounce, sitHip, sit) + breath, bodyZ = lerp(bodyHome[2], sitZ, sit);
+      const brace = (dog.tension ?? 0) * (1 - sit);
+      const pitch = lerp(0, sitPitch, sit) + DOG_GAIT.bracePitch * brace;
+      const bodyY = lerp(bodyHome[1] - 0.014 * shape.tall * move + bounce, sitHip, sit) + breath - DOG_GAIT.braceDrop * shape.tall * brace;
+      const bodyZ = lerp(bodyHome[2], sitZ, sit);
       bones.body.position.set(0, bodyY, bodyZ);
       const lead = clamp(dog.turnRate * DOG_GAIT.turnLead, -DOG_GAIT.turnMax, DOG_GAIT.turnMax);
       bones.body.rotation.set(pitch, 0, Math.sin(dog.stride * Math.PI * 2) * 0.02 * move);
@@ -165,16 +171,18 @@ export function createDogRig(breed: DogBreed, geometry: THREE.BufferGeometry, ma
         const joint = bone.front ? { y: bodyY + chest.y + arm.y, z: bodyZ + chest.z + arm.z } : { y: bodyY + arm.y, z: bodyZ + arm.z };
         const home = bone.front ? foot[2] : lerp(foot[2], sitZ + shape.tall * DOG_GAIT.sitFootReach, sit);
         const angle = bone.front ? roll + step.flex * DOG_GAIT.flexFore : lerp(roll * 0.6 + step.flex * DOG_GAIT.flexHind, DOG_GAIT.sitHockAngle, sit);
-        reach(bone, joint, pitch, { y: step.lift, z: home + step.z }, angle);
+        const spread = DOG_GAIT.braceStance * shape.tall * brace * (1 - move) * (bone.front ? 1 : -1);
+        reach(bone, joint, pitch, { y: step.lift, z: home + step.z + spread }, angle);
       });
-      const curious = Math.sin(clock * 0.7) * Math.sin(clock * 0.31 + 1) * (1 - move * 0.7);
-      const yap = dog.bark > 0 ? Math.max(0, Math.sin(clock * 19)) * dog.bark : 0;
-      bones.neck.rotation.set(-pitch * 0.62 - bounce * 1.4 + move * 0.1 - yap * 0.12, lead * 0.5 + curious * 0.28, 0);
-      bones.head.rotation.set(-pitch * 0.38 + bounce * 1.2 - move * 0.06 + Math.sin(clock * 0.9) * 0.04 - yap * 0.16, lead * 0.4 + curious * 0.34, curious * 0.1);
+      const curious = Math.sin(clock * 0.7) * Math.sin(clock * 0.31 + 1) * (1 - move * 0.7) * (1 - brace);
+      const focus = (dog.focusYaw ?? 0) * DOG_GAIT.focusLead;
+      const yap = dog.bark > 0 ? Math.max(0, Math.cos((1 - dog.bark) * Math.PI * 2 * (DOG_GAIT.barkBeats - 0.25))) : 0;
+      bones.neck.rotation.set(-pitch * 0.62 - bounce * 1.4 + move * 0.1 - yap * 0.12, lead * 0.5 + curious * 0.28 + focus, 0);
+      bones.head.rotation.set(-pitch * 0.38 + bounce * 1.2 - move * 0.06 + Math.sin(clock * 0.9) * 0.04 - yap * 0.16, lead * 0.4 + curious * 0.34 + focus, curious * 0.1);
       const panting = Math.max(0, Math.sin(clock * 0.23 + 0.4)) * (0.5 + 0.5 * Math.sin(clock * DOG_GAIT.pantRate));
       bones.jaw.rotation.x = 0.05 + panting * 0.1 + smoothstep(1.6, 3.2, dog.speed) * 0.16 + yap * 0.42;
       const wag = lerp(DOG_GAIT.wagWalk, DOG_GAIT.wagSit, sit) * (0.35 + 0.65 * dog.excitement), beat = clock * DOG_GAIT.wagRate * (0.7 + 0.5 * dog.excitement);
-      bones.tail0.rotation.set(pitch * 0.55, Math.sin(beat) * wag, 0);
+      bones.tail0.rotation.set(pitch * 0.55 + DOG_GAIT.alertTail * brace, Math.sin(beat) * wag, 0);
       bones.tail1.rotation.set(0, Math.sin(beat - 0.7) * wag * 0.8, 0);
       bones.tail2.rotation.set(0, Math.sin(beat - 1.4) * wag * 0.8, 0);
       mesh.updateMatrixWorld(true);

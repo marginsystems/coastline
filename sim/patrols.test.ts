@@ -58,6 +58,7 @@ test('a patrol cruiser whose crew was shot stays put in view and goes back on pa
   run(1);
   assert.equal(cop.mode, 'patrol');
   assert.ok(crew().length === 2 && crew().every((a) => a.player.alive && a.player.mode.kind === 'driving'));
+  assert.equal(new Set([...bodies, ...crew()].map((officer) => officer.id)).size, 4);
   let driven = 0, last = { x: cop.x, z: cop.z };
   run(10, () => {
     driven += Math.hypot(cop.x - last.x, cop.z - last.z);

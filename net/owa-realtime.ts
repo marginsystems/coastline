@@ -1,3 +1,4 @@
+import { readResidentDecision, readRoomDeaths, type ResidentDecision } from './resident-wire.ts';
 import type { BuildKind } from '../sim/building.ts';
 import type { ThrowableKind } from '../sim/throwables.ts';
 import { WEAPON_IDS, type WeaponId } from '../sim/weapons.ts';
@@ -82,7 +83,7 @@ export const POSE_FLAG = {
 
 export type OwaGameEvent =
   | { readonly k: 'crime'; readonly crime: string }
-  | { readonly k: 'shot'; readonly w: WeaponId; readonly ox: number; readonly oy: number; readonly oz: number; readonly tx: number; readonly ty: number; readonly tz: number; readonly hs: 0 | 1; readonly imp: 'a' | 'v' | 'w' | 'r' }
+  | { readonly k: 'shot'; readonly resident?: number; readonly w: WeaponId; readonly ox: number; readonly oy: number; readonly oz: number; readonly tx: number; readonly ty: number; readonly tz: number; readonly hs: 0 | 1; readonly imp: 'a' | 'v' | 'w' | 'r' }
   | { readonly k: 'hit'; readonly to: string; readonly d: number; readonly hs: 0 | 1; readonly w: WeaponId; readonly fx: number; readonly fz: number }
   | { readonly k: 'ram'; readonly to: string; readonly d: number; readonly vx: number; readonly vy: number; readonly vz: number; readonly fx: number; readonly fz: number }
   | { readonly k: 'kill'; readonly by: string; readonly byName: string; readonly w: string }
@@ -95,9 +96,10 @@ export type OwaGameEvent =
   | { readonly k: 'throw'; readonly tk: ThrowableKind; readonly ox: number; readonly oy: number; readonly oz: number; readonly vx: number; readonly vy: number; readonly vz: number; readonly cook: number }
   | { readonly k: 'tdet'; readonly tk: ThrowableKind; readonly x: number; readonly y: number; readonly z: number; readonly r: number }
   | { readonly k: 'prop'; readonly p: readonly number[] }
-  | { readonly hit?: number; readonly px?: number; readonly pz?: number; readonly k: 'cit'; readonly hijack?: 1; readonly id: number; readonly d: number; readonly st: number; readonly ag: number; readonly dmg: number; readonly ivx?: number; readonly ivz?: number; readonly iyr?: number };
+  | { readonly hit?: number; readonly px?: number; readonly pz?: number; readonly k: 'cit'; readonly hijack?: 1; readonly fatal?: 1; readonly pedestrian?: 1; readonly id: number; readonly d: number; readonly st: number; readonly ag: number; readonly dmg: number; readonly ivx?: number; readonly ivz?: number; readonly iyr?: number };
 
 export interface OwaWorldBaseline {
+  readonly deaths?: readonly ResidentDecision[];
   readonly layout: string;
   readonly props: readonly (readonly number[])[];
   readonly clock?: WorldClockAnchor;
@@ -371,12 +373,13 @@ export function parseOwaWorld(raw: unknown): OwaWorldBaseline | null {
     if (nums) props.push(nums);
   }
   const clock = parseOwaClockAnchor(raw['clock']);
-  return clock ? { layout: raw['layout'], props, clock } : { layout: raw['layout'], props };
+  const deaths = readRoomDeaths(raw['deaths']);
+  return { layout: raw['layout'], props, ...(clock ? { clock } : {}), ...(deaths ? { deaths } : {}) };
 }
 
 function compactEvent(e: OwaGameEvent): Record<string, unknown> {
   if (e.k === 'crime') return { k: e.k, crime: e.crime };
-  if (e.k === 'shot') return { k: e.k, w: e.w, ox: round2(e.ox), oy: round2(e.oy), oz: round2(e.oz), tx: round2(e.tx), ty: round2(e.ty), tz: round2(e.tz), hs: e.hs, imp: e.imp };
+  if (e.k === 'shot') return { k: e.k, ...(e.resident === undefined ? {} : { resident: e.resident }), w: e.w, ox: round2(e.ox), oy: round2(e.oy), oz: round2(e.oz), tx: round2(e.tx), ty: round2(e.ty), tz: round2(e.tz), hs: e.hs, imp: e.imp };
   if (e.k === 'hit') return { k: e.k, to: e.to, d: Math.round(e.d), hs: e.hs, w: e.w, fx: round2(e.fx), fz: round2(e.fz) };
   if (e.k === 'ram') return { k: e.k, to: e.to, d: Math.round(e.d), vx: round2(e.vx), vy: round2(e.vy), vz: round2(e.vz), fx: round2(e.fx), fz: round2(e.fz) };
   if (e.k === 'badd') return { k: e.k, bk: e.bk, x: round2(e.x), y: round2(e.y), z: round2(e.z), yaw: round2(e.yaw) };
@@ -528,6 +531,7 @@ export function connectOwaRealtime(
     onPeerChange?(name: string, joined: boolean): void;
     onEvent?(fromId: string, fromName: string, event: OwaGameEvent): void;
     onWorld?(world: OwaWorldBaseline): void;
+    onResident?(decision: ResidentDecision): void;
     onCitizens?(packet: OwaCitizensPacket, raw: string): void;
   },
   layout = '',
@@ -567,7 +571,7 @@ export function connectOwaRealtime(
   const trySendNow = (event: OwaGameEvent, now: number): boolean => {
     if (!connected || ws.readyState !== WebSocket.OPEN) return false;
     pruneStamps(now);
-    const cosmetic = event.k === 'shot' || event.k === 'horn';
+    const cosmetic = (event.k === 'shot' && event.resident === undefined) || event.k === 'horn';
     if (cosmetic && cosmeticStamps.length >= OWA_RT.maxCosmeticPerSec) return false;
     if (eventStamps.length >= OWA_RT.maxEventsPerSec) return false;
     if (!send({ t: 'event', e: compactEvent(event) })) return false;
@@ -689,6 +693,9 @@ export function connectOwaRealtime(
         const sender = remotes.get(msg['from']);
         hooks.onEvent?.(msg['from'], sender?.name ?? 'Rival', parsed);
       }
+    } else if (t === 'resident' && layout && msg['layout'] === layout) {
+      const decision = readResidentDecision(msg['result']);
+      if (decision) hooks.onResident?.(decision);
     } else if (t === 'world') {
       const world = parseOwaWorld(msg);
       if (world) hooks.onWorld?.(world);
@@ -770,7 +777,7 @@ export function connectOwaRealtime(
     sendEvent(event) {
       if (!connected) return false;
       const now = performance.now();
-      if (event.k === 'shot' || event.k === 'horn') return trySendNow(event, now);
+      if ((event.k === 'shot' && event.resident === undefined) || event.k === 'horn') return trySendNow(event, now);
       if (event.k === 'feat' && now - lastFeatSent < OWA_RT.featSendCooldownMs) return false;
       if (reliableQueue.length === 0 && trySendNow(event, now)) {
         if (event.k === 'feat') lastFeatSent = now;

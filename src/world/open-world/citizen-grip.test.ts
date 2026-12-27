@@ -102,5 +102,13 @@ test('a dog owner holds the leash in the free hand and tells the dog where it is
     assert.ok(told.distanceTo(hand) < 0.12, String(told.distanceTo(hand)));
     assert.ok(dog.hand.x > 0.15 && dog.hand.y > 0.7 && dog.hand.y < 1.05, JSON.stringify(dog.hand));
   }
+  const tug = { ...dog, x: 0.5, z: 1.55, tension: 1 };
+  actor.pose({ x: 0, y: 0, z: 0, yaw: 0, stride: 0, walking: false, waiting: true, look: { ...look, accessory: null }, dog: tug }, 21, 'street', 21, 0, 0, 3, 1);
+  group.updateMatrixWorld(true);
+  const support = new THREE.Vector3();
+  actor.root.getObjectByName('DEF-handR')?.getWorldPosition(support);
+  actor.root.getObjectByName('DEF-handL')?.getWorldPosition(hand);
+  assert.ok(support.distanceTo(hand) < 0.18, String(support.distanceTo(hand)));
+  assert.ok(hand.y > 1 && hand.z > 0.3, hand.toArray().join(' '));
   crowd.dispose();
 });

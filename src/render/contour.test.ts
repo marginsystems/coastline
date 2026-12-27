@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
-import { reliefAt } from '../../sim/world/relief.ts';
+import { RELIEF_HILLS, reliefAt } from '../../sim/world/relief.ts';
 import { bowUnder, byContour, celled, CONTOUR, contourGeometry } from './contour.ts';
 
 const slab = (x: number, z: number, size: number): THREE.BufferGeometry => new THREE.PlaneGeometry(size, size).rotateX(-Math.PI / 2).translate(x, 0, z);
@@ -60,6 +60,25 @@ test('level ground is left alone and nothing is split twice', () => {
   const count = geometry.getIndex()?.count;
   assert.equal(contourGeometry(geometry), null);
   assert.equal(geometry.getIndex()?.count, count);
+});
+
+test('scaled edges at every hill crest split at the measured midpoint error', () => {
+  for (const { x, z } of RELIEF_HILLS) {
+    const place = new THREE.Matrix4().makeScale(2, 1, 2).setPosition(x, 0, z);
+    for (const [u, v] of [[1, 0], [0, 1], [1, 1]] as const) {
+      const edge = new THREE.BufferGeometry();
+      edge.setAttribute('position', new THREE.Float32BufferAttribute([-u, 0, -v, u, 0, v, -u, 1, -v], 3));
+      const a = reliefAt(x - 2 * u, z - 2 * v), b = reliefAt(x + 2 * u, z + 2 * v);
+      const error = Math.abs(reliefAt(x, z) - (a + (b - a) / 2));
+      assert.ok(error > 1e-8);
+      assert.equal(contourGeometry(edge.clone(), place, error + 1e-8), null);
+      assert.ok(contourGeometry(edge, place, error - 1e-8));
+    }
+  }
+});
+
+test('coarse tolerance still subdivides long edges on raised ground', () => {
+  assert.ok(contourGeometry(slab(-40, -90, CONTOUR.longest + 1), null, 100));
 });
 
 test('material groups still cover the whole grown slab', () => {

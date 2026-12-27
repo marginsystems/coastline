@@ -1,6 +1,7 @@
 import { dampAngle, lerp, smoothstep } from '../../../sim/math.ts';
 import { onAnyRoad, type Road, type RoadIndex } from '../../../sim/world/roads.ts';
 import { STREET_CROSSING, stepPedestrianFall, TOWN, townFrame, type PedestrianBody, type TownCar } from '../../../sim/world/town.ts';
+import { advanceSlump, slumpedDriver } from './cabin-hit.ts';
 import type { CoastalPose } from './coastal-people.ts';
 import type { CivilianStyle } from './civilian.ts';
 
@@ -80,6 +81,7 @@ function walk(person: Evicted, dt: number): void {
 export function createTrafficDrivers(cars: readonly TownCar[], roads: RoadIndex) {
   const seated = cars.map((): CoastalPose => ({ x: 0, y: 0, z: 0, yaw: 0, stride: 0, walking: false, waiting: false }));
   const evicted = new Map<number, Evicted>();
+  const casualties = new Set<number>();
   const evictedSpawned = cars.map((car) => (car.taken === true && !car.suppressEvict) || wrecked(car));
   const roadIndexWithout = new WeakMap<Road, RoadIndex>();
   const othersFor = (road: Road): RoadIndex => {
@@ -92,8 +94,29 @@ export function createTrafficDrivers(cars: readonly TownCar[], roads: RoadIndex)
 
   return {
     onFoot: (): IterableIterator<PedestrianBody> => evicted.values(),
+    killed: (index: number) => casualties.has(index),
+    killSeated(index: number) {
+      const pose = seated[index];
+      if (!pose || casualties.has(index)) return false;
+      casualties.add(index);
+      pose.action = slumpedDriver();
+      return true;
+    },
+    kill(index: number) {
+      const person = evicted.get(index);
+      if (!person) return;
+      casualties.add(index);
+      person.age = 0;
+      person.down = person.fallDuration = TRAFFIC_DRIVER.forgetSeconds;
+      person.grace = TRAFFIC_DRIVER.forgetSeconds;
+      person.groundY ??= person.y;
+    },
     step(dt: number) {
       cars.forEach((car, index) => {
+        if (casualties.has(index)) {
+          advanceSlump(seated[index]?.action, dt);
+          return;
+        }
         const shouldEvict = (car.taken === true && !car.suppressEvict) || wrecked(car);
         if (shouldEvict && !evictedSpawned[index]) {
           const pose = car.evictPose;
@@ -110,8 +133,15 @@ export function createTrafficDrivers(cars: readonly TownCar[], roads: RoadIndex)
         if (!car.taken && !wrecked(car)) evicted.delete(index);
         evictedSpawned[index] = shouldEvict;
       });
-      for (const person of evicted.values()) {
+      for (const [index, person] of evicted) {
         person.age += dt;
+        if (casualties.has(index)) {
+          if (person.age >= TRAFFIC_DRIVER.forgetSeconds) {
+            evicted.delete(index);
+            continue;
+          }
+          person.down = Math.max(person.down, 1 + dt);
+        }
         walk(person, dt);
       }
     },
@@ -119,7 +149,8 @@ export function createTrafficDrivers(cars: readonly TownCar[], roads: RoadIndex)
       const near = (at: { readonly x: number; readonly z: number }, reach: number): boolean => (at.x - x) ** 2 + (at.z - z) ** 2 < reach ** 2;
       cars.forEach((car, index) => {
         const pose = seated[index];
-        if (!pose || car.taken === true || wrecked(car) || !near(car, TRAFFIC_DRIVER.reach)) return;
+        if (!pose || car.taken === true || !near(car, TRAFFIC_DRIVER.reach)) return;
+        if ((casualties.has(index) || wrecked(car)) && pose.action?.kind !== 'slump') return;
         pose.x = car.x;
         pose.z = car.z;
         pose.yaw = car.yaw;

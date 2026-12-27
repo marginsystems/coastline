@@ -7,6 +7,7 @@ import {
   type Suspension,
   type WheelFootprint,
 } from '../../../sim/suspension.ts';
+import type { CitizenPhaseKind } from '../../../sim/world/citizens.ts';
 import type { CitizenMoodTag } from '../../../sim/world/citizen-mood.ts';
 import { isIndoorPhase } from '../../../sim/world/citizen-schedule.ts';
 import type { MaterializedCitizen } from '../../../sim/world/citizen-state.ts';
@@ -25,6 +26,7 @@ export const CITIZEN_RIG = {
   walkerKnockoutSeconds: 11.0,
   walkerKnockoutSpeed: 18.0,
   walkerRecoverGrace: 0.9,
+  bodySeconds: 45,
 } as const;
 
 export const SEDAN_WHEELS: readonly WheelFootprint[] = [
@@ -47,6 +49,8 @@ export interface CitizenVehicleRig {
 }
 
 export interface CitizenWalkerFall {
+  fatal?: CitizenPhaseKind;
+  floor?: number;
   readonly id: number;
   x: number;
   y: number;
@@ -219,13 +223,17 @@ export function stepCitizenWalkerFalls(
   if (dt <= 0) return;
   for (const [id, f] of falls) {
     f.grace = Math.max(0, f.grace - dt);
+    if (f.fatal && f.grace <= 0) {
+      falls.delete(id);
+      continue;
+    }
     if (f.down > 0) {
-      f.down = Math.max(0, f.down - dt);
+      f.down = Math.max(f.fatal ? 1 : 0, f.down - dt);
       f.vy -= CITIZEN_RIG.walkerGravity * dt;
       f.x += f.vx * dt;
       f.z += f.vz * dt;
       f.y += f.vy * dt;
-      const floor = groundAt(f.x, f.z);
+      const floor = f.floor ?? groundAt(f.x, f.z);
       if (f.y <= floor) {
         f.y = floor;
         if (f.vy < -2.6) {

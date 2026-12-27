@@ -25,7 +25,7 @@ import {
   type PlayerVehicleId,
 } from '../../sim/vehicle-catalog.ts';
 import type { GaragePerformanceFlags } from '../../sim/vehicles.ts';
-import { buildGraph } from '../../sim/world/gps.ts';
+import { roadGraphFor } from '../../sim/world/gps.ts';
 import { GARAGE_UPGRADES, type GarageProgress, type GarageUpgradeId } from '../../sim/world/garage-upgrades.ts';
 import { bustShare, evadeShare, pullOverShare } from '../../sim/world/police.ts';
 import { garageAt, nearestRoadTo, type Garage, type World as MalibuWorld } from '../../sim/world/world.ts';
@@ -87,6 +87,7 @@ export interface GarageSession {
   closeMap(): void;
   onMapClose(handler: () => void): void;
   onGarageClose(handler: () => void): void;
+  markPlace(x: number, z: number, label: string): void;
   gpsWaypoint(groundAt: (x: number, z: number) => number): WaypointTarget | null;
   bankDrift(points: number): number;
   adjustCash(delta: number): number;
@@ -107,7 +108,6 @@ export interface GarageSession {
 }
 
 export function createGarageSession(world: MalibuWorld, hudRoot: HTMLElement, hooks: GarageSessionHooks): GarageSession {
-  const graph = buildGraph(world);
   const hud = createWorldHud(world);
   hudRoot.append(hud.element);
   const storage = { read: readStorage, write: writeStorage };
@@ -204,7 +204,7 @@ export function createGarageSession(world: MalibuWorld, hudRoot: HTMLElement, ho
   const recomputeRoute = (fx: number, fz: number): void => {
     routeX = fx;
     routeZ = fz;
-    route = destination ? planGpsRoute(world, graph, fx, fz, placePoint(destination)) : null;
+    route = destination ? planGpsRoute(world, roadGraphFor(world), fx, fz, placePoint(destination)) : null;
   };
 
   const clearDestination = (notify: boolean): void => {
@@ -497,6 +497,9 @@ export function createGarageSession(world: MalibuWorld, hudRoot: HTMLElement, ho
     closeMap() { closeWorldMap(); },
     onMapClose(handler) { mapCloseHandlers.push(handler); },
     onGarageClose(handler) { garageCloseHandlers.push(handler); },
+    markPlace(x, z, label) {
+      mapHooks.onSelectPin(x, z, label);
+    },
     gpsWaypoint(groundAt) {
       if (!destination) return null;
       const target = placePoint(destination);

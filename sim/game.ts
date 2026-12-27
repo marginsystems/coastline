@@ -51,6 +51,7 @@ import {
   releaseHumanVehicle,
   resetHumansForMode,
   SIM_RULES,
+  restoreLocal,
   stepSimBot,
   type GameMode,
   type HumanActor,
@@ -81,6 +82,7 @@ export interface CoastlineSim {
   brWinnerName: string | null;
   readonly humans: Map<number, HumanActor>;
   readonly bots: BotActor[];
+  readonly fallenLocals: Map<number, string>;
   readonly vehicles: Vehicle[];
   readonly builds: BuildState;
   readonly throwables: ThrowableState;
@@ -115,6 +117,7 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
 
   const humans = new Map<number, HumanActor>();
   const bots: BotActor[] = [];
+  const fallenLocals = new Map<number, string>();
   const vehicles = spawnVehicles(map.vehicleSpawns, world);
   const rapierVehicles = createRapierVehiclePool(world);
   const police = createPolice(world.malibu);
@@ -158,7 +161,7 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
   };
 
   const onEliminated = (events: SimEvent[]) => createEliminationHandler(events, {
-    mode, humans, bots, bounty, aliveCount: () => sim.aliveCount(),
+    mode, humans, bots, bounty, fallenLocals, aliveCount: () => sim.aliveCount(),
   });
 
   const tryAutoPickups = (actorId: number, player: PlayerState, inv: Inventory, events: SimEvent[]): void => {
@@ -183,6 +186,7 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
     brWinnerName: null,
     humans,
     bots,
+    fallenLocals,
     vehicles,
     builds,
     throwables,
@@ -225,6 +229,7 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
     },
     setVehicleClass(actorId, vehicleId) { const h = humans.get(actorId); if (h) applyPlayerVehicleClass(h, vehicleId, vehicles, world); },
     switchMode(nextMode) {
+      if (mode === 'freeroam') for (const b of bots) if (!b.player.alive) fallenLocals.set(b.id, b.name);
       mode = nextMode;
       sim.mode = nextMode;
       rng = createRng(seed + sim.tick + (nextMode === 'br' ? 997 : 31));
@@ -249,7 +254,7 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
         bots.push(...spawnBots(SIM_RULES.brBotCount, world, rng.fork(30), true));
       } else {
         bots.push(...spawnBots(SIM_RULES.cityBotCount, world, rng.fork(4), false));
-        for (const b of bots) b.player.shield = 50;
+        for (const b of bots) restoreLocal(b, fallenLocals);
       }
       resetHumansForMode(nextMode, humans.values(), map, world);
       return [{ kind: 'mode', mode: nextMode }];
@@ -486,7 +491,7 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
           stepHumanFire(h, frame, events, {
             mode, brElapsed: sim.brElapsed, brGraceSeconds: SIM_RULES.brGraceSeconds, witnessRange: SIM_RULES.witnessRange,
             targets: allCombatTargets, bots, vehicles, builds, police, loot, world, rng,
-            isOfficer: (id) => street.patrols.isOfficer(id), remoteShotClip: sim.remoteShotClip, onEliminated: elimHandler,
+            isOfficer: street.patrols.isOfficer, remoteShotClip: sim.remoteShotClip, onEliminated: elimHandler,
           });
         }
       }
@@ -587,6 +592,8 @@ export function createCoastlineSim(options: { traffic?: TownCar[]; seed?: number
       if (mode === 'freeroam') {
         const humanList = Array.from(humans.values());
         for (const bot of bots) {
+          if (bot.bodyCleared) continue;
+          if (!bot.player.alive && !fallenLocals.has(bot.id)) fallenLocals.set(bot.id, bot.name);
           const calm = bot.player.alive && !bot.player.ragdoll && bot.player.grounded && bot.alertTimer <= 0 && bot.provokedTimer <= 0 && bot.id !== bounty.targetBotId;
           const distant = calm && humanList.length > 0 && humanList.every((h) => (bot.player.x - h.player.x) ** 2 + (bot.player.z - h.player.z) ** 2 >= 19_600);
           if (!distant) stepBot(bot, true, false, DT);

@@ -36,4 +36,13 @@ test('the last driver inherits live motion, routes, cruisers and displaced parki
   assert.ok(body && next.activeVehicleIds.has(car.id));
   assert.deepEqual([body.x, body.z, body.vx, body.vz, body.shoveTimer, body.integrity, body.routeId],
     [-60, 120, 7, 3, 0.5, 56, car.routeId]);
+  city.deceased.set(car.id, 'none');
+  next.deceased.set(car.id, 'none');
+  resumeCity(next, world, vans, local, rows, 500, () => {});
+  assert.equal(next.active.has(car.id), false);
+  Object.assign(car, { wrecked: true, integrity: 0 });
+  resumeCity(next, world, vans, local, cityRows(city, traffic), 500, () => {});
+  assert.ok(next.active.get(car.id)?.wrecked);
+  assert.equal(next.active.get(car.id)?.vx, 7);
+  assert.ok(next.deceased.has(car.id));
 });

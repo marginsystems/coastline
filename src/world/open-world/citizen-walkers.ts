@@ -88,22 +88,23 @@ export function createSpeakerList(
   const pool: VoiceSpeaker[] = [], out: VoiceSpeaker[] = [];
   const harbor = districts.filter(({ kind }) => kind === 'harbor');
 
-  const write = (id: number, citizen: number, voice: Voice, name: string, x: number, z: number, yaw: number, calm: boolean, withDog: boolean): void => {
+  const write = (id: number, citizen: number, voice: Voice, name: string, x: number, z: number, yaw: number, calm: boolean, withDog: boolean, barking = false): void => {
     const slot = pool[out.length] ??= { id: 0, seed: 0, name: '', voice: 'casual', x: 0, z: 0, yaw: 0, calm: true, withDog: false, atHarbor: false };
     const atHarbor = harbor.some(({ minX, maxX, minZ, maxZ }) => x >= minX && x <= maxX && z >= minZ && z <= maxZ);
-    out.push(Object.assign(slot, { id, seed: citizens[citizen]?.seed ?? citizen, name, voice, x, z, yaw, calm, withDog, atHarbor }));
+    out.push(Object.assign(slot, { id, seed: citizens[citizen]?.seed ?? citizen, name, voice, x, z, yaw, calm, withDog, atHarbor, barking }));
   };
 
-  return (walkers: Iterable<TalkingWalkerSource>, drivers: Iterable<TalkingDriverSource>, x: number, z: number, reach: number): readonly VoiceSpeaker[] => {
+  return (walkers: Iterable<TalkingWalkerSource>, drivers: Iterable<TalkingDriverSource>, x: number, z: number, reach: number, includeIndoors = false): readonly VoiceSpeaker[] => {
     out.length = 0;
     const near = (at: { readonly x: number; readonly z: number }): boolean => (at.x - x) ** 2 + (at.z - z) ** 2 < reach * reach;
     for (const walker of walkers) {
       const { id } = walker, voice = voices[id], name = citizens[id]?.name;
-      if (!voice || !name || walker.inVehicle || walker.phase === 'sleeping' || isIndoorPhase(walker.phase) || !near(walker)) continue;
+      if (!voice || !name || walker.inVehicle || walker.phase === 'sleeping' || (!includeIndoors && isIndoorPhase(walker.phase)) || !near(walker)) continue;
       if ((falls.get(id)?.down ?? 0) > 0) continue;
-      const calm = walker.panicSeconds <= 0 && walker.moodTag !== 'aggressive' && walker.moodTag !== 'stressed', dog = dogs.of(id);
+      const dog = dogs.of(id);
+      const calm = walker.panicSeconds <= 0 && walker.moodTag !== 'aggressive' && walker.moodTag !== 'stressed' && !dog?.tension;
       write(id, id, voice, name, walker.x, walker.z, walker.yaw, calm, dog !== null);
-      if (dog) write(SPEAKER_DOG_ID + id, id, dogVoice(dog.breed), `${name}'s dog`, dog.x, dog.z, dog.yaw, calm, true);
+      if (dog) write(SPEAKER_DOG_ID + id, id, dogVoice(dog.breed), `${name}'s dog`, dog.x, dog.z, dog.yaw, calm, true, dog.alert);
     }
     for (const driver of drivers) {
       const voice = voices[driver.id], name = citizens[driver.id]?.name;

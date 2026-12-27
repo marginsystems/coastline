@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { createCoastlineSim } from '../sim/game.ts';
+import { placePlayerOnFoot } from '../sim/player.ts';
+import { householdOf } from '../sim/world/households.ts';
+import { createDialogue, findListener } from './resident-dialogue.ts';
+import { buildCitizenActivity } from './world/open-world/citizen-activity.ts';
+
+test('nearby family members answer questions, give directions and fall silent when lost', () => {
+  const sim = createCoastlineSim({ seed: 4242, initialMode: 'freeroam', startInCar: false });
+  const city = buildCitizenActivity(sim.world.malibu, async () => {});
+  const p = sim.primaryHuman().player;
+  placePlayerOnFoot(p, -423.57, 0.16, 289.47, Math.PI);
+  city.step(470, 1, 0.05, p.x, p.z, [], 0);
+  const listener = findListener(sim, city);
+  assert.ok(listener);
+  const { id } = listener.profile;
+  const other = householdOf(city.sim.registry, id).find((person) => person.id !== id);
+  assert.ok(other);
+  const pins: string[] = [];
+  const ask = createDialogue(sim, city, { markPlace: (_x, _z, label) => pins.push(label) });
+  assert.ok(ask(listener, 'Who is in your family?').includes(other.name.split(' ')[0] ?? other.name));
+  assert.match(ask(listener, 'Where is the hospital?'), /Hospital/);
+  assert.equal(pins.length, 1);
+  assert.match(ask(listener, 'What time is it?'), /7:50 am on Monday/);
+  assert.equal(city.residentState(id)?.phase, 'at-home');
+  const task = city.residentState(id)?.activityLabel;
+  assert.ok(task && ask(listener, 'What are you doing?').includes(task));
+  p.y += 3;
+  assert.equal(findListener(sim, city, id), null);
+  p.y -= 3;
+  city.sim.deceased.set(id, 'none');
+  assert.equal(findListener(sim, city, id), null);
+  p.x += 20;
+  assert.equal(findListener(sim, city, other.id), null);
+});

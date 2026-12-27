@@ -1,0 +1,47 @@
+.resident-chat {
+  position: absolute;
+  z-index: 27;
+  inset: auto 0 clamp(86px, 19%, 182px);
+  margin-inline: auto;
+  width: min(440px, calc(100% - 32px));
+  padding: 13px 16px;
+  background: rgba(9, 15, 26, .93);
+  color: var(--ink);
+  border-left: 3px solid var(--cyan);
+  border-radius: 5px;
+  text-align: left;
+  line-height: 1.35;
+  font: 550 15px/1.4 var(--ui-face);
+  text-shadow: none;
+  box-shadow: 0 6px 32px #03071238;
+  animation: chat-arrive .25s var(--spring-snappy);
+}
+.resident-chat:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 5px 8px;
+}
+.resident-chat :is(strong, div, small) { grid-column: 1/-1; }
+.resident-chat strong { font-size: 12px; text-transform: uppercase; letter-spacing: .09em; color: var(--cyan); }
+.resident-chat small, .resident-chat:has(input:not([hidden])) div { color: #c0cdda; font-size: 12px; }
+.resident-chat input, .resident-chat button {
+  background: #18283d;
+  border: 1px solid #8da9c660;
+  padding: 7px 10px;
+  border-radius: 4px;
+  min-width: 0;
+  color: inherit;
+  font: inherit;
+  pointer-events: auto;
+}
+.resident-chat input { user-select: text; }
+.resident-chat input::placeholder { color: #b6c6d9; }
+.resident-chat button { background: var(--cyan); color: #041929; font-weight: 750; cursor: pointer; }
+.resident-chat :focus-visible { outline: 2px solid var(--cyan); }
+@keyframes chat-arrive {
+  from { opacity: 0; transform: translateY(9px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .resident-chat { animation: none; }
+}

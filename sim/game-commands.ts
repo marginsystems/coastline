@@ -550,7 +550,7 @@ export interface HumanFireContext {
   readonly loot: LootState;
   readonly world: World;
   readonly rng: Rng;
-  readonly isOfficer: (id: number) => boolean;
+  readonly isOfficer: (id: number, target?: CombatTarget) => boolean;
   readonly remoteShotClip: ((origin: Vec3, dir: Vec3, maxDist: number) => number | null) | null;
   readonly onEliminated: (killerId: number, victimId: number) => void;
 }
@@ -598,6 +598,7 @@ export function stepHumanFire(h: HumanActor, frame: InputFrame, events: SimEvent
         h, ctx.targets(), adsHeld, h.gunplay.bloom, ctx.world, ctx.rng, ctx.vehicles, ctx.mode === 'freeroam' ? ctx.police.cops : [], ctx.loot, ctx.onEliminated, events,
         { shoulderLeft: (frame.b & BTN.SHOULDER_L) !== 0, recoilPitch: h.recoilPitch + h.swayPitch, recoilYaw: h.recoilYaw + h.swayYaw, spreadOverride: bal.spreadRad }, ctx.builds,
         h.id === 1 ? ctx.remoteShotClip : null,
+        ctx.mode === 'freeroam' ? (target) => ctx.bots.some((bot) => bot === target) || ctx.isOfficer(target.id, target) : undefined,
       );
       if (fired) {
         firedThisTick = true;

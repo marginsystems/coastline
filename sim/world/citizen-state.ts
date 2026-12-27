@@ -1,8 +1,10 @@
+import type { IndoorRoutine } from './indoor-life.ts';
+import type { CitizenInteraction } from './citizen-interaction.ts';
 import type { Pass } from './traffic-maneuver.ts';
 import { createBaselineMood, createCitizenMemory, moodBehaviorOf, type CitizenMemory, type CitizenMoodTag } from './citizen-mood.ts';
 import type { RoadUser } from './road-users.ts';
 import {
-  buildCitizenWorld, CITIZENS, type CitizenPhaseKind, type CitizenProfile, type CitizenRegistry, type ObserverPoint, type CitizenTripKind,
+  buildCitizenWorld, CITIZENS, type CitizenCarLocation, type CitizenPhaseKind, type CitizenProfile, type CitizenRegistry, type ObserverPoint, type CitizenTripKind,
 } from './citizens.ts';
 import { townCrossings, type Crossing } from './town.ts';
 import { WORLD_CLOCK } from './world-clock.ts';
@@ -39,7 +41,7 @@ export const CITIZEN_SIM = {
 
 export type CitizenObstacle = RoadUser;
 
-export interface MaterializedCitizen {
+export interface MaterializedCitizen extends CitizenInteraction {
   readonly id: number;
   readonly profile: CitizenProfile;
   phase: CitizenPhaseKind;
@@ -86,6 +88,7 @@ export interface MaterializedCitizen {
   panicDirZ: number;
   panicDisplaced: boolean;
   turn?: TurnState;
+  routine?: IndoorRoutine;
 }
 
 export type CitizenSimEvent =
@@ -101,6 +104,7 @@ export interface CitizenSim {
   readonly active: Map<number, MaterializedCitizen>;
   readonly parked: RoadUser[];
   readonly activeVehicleIds: Set<number>;
+  readonly deceased: Map<number, CitizenCarLocation>;
   readonly hijackedIds: Set<number>;
   readonly reservedIds: Set<number>;
   promoteAccumulator: number;
@@ -115,7 +119,7 @@ export function createCitizenSimFromRegistry(
 ): CitizenSim {
   return {
     registry, crossings, parked: [], memories: new Map(), active: new Map(), activeVehicleIds: new Set(),
-    hijackedIds: new Set(), reservedIds: new Set(),
+    deceased: new Map(), hijackedIds: new Set(), reservedIds: new Set(),
     promoteAccumulator: CITIZEN_SIM.promoteIntervalSeconds, lastTotalMinutes: WORLD_CLOCK.defaultStartMinutes,
     promotedMinutes: WORLD_CLOCK.defaultStartMinutes,
     promotedObservers: null,

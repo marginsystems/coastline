@@ -88,7 +88,7 @@ export interface PoliceStealthContext {
   readonly headlightsOff: boolean;
 }
 
-export type Crime = 'hit-cop' | 'wrecked-cop' | 'hit-traffic' | 'speeding' | 'wrong-lane' | 'jump' | 'chase';
+export type Crime = 'trespass' | 'hit-cop' | 'wrecked-cop' | 'hit-traffic' | 'speeding' | 'wrong-lane' | 'jump' | 'chase';
 
 export type PoliceEvent =
   | { readonly kind: 'wanted'; readonly level: number; readonly crime: Crime }
@@ -179,7 +179,7 @@ export const POLICE = {
   roadblockMaxRoadGap: 18,
   roadNameTolerance: 8,
   thresholds: [1, 5, 11, 19, 30],
-  points: { 'hit-cop': 1, 'wrecked-cop': 4, 'hit-traffic': 1, speeding: 1, 'wrong-lane': 1, jump: 1, chase: 2 } satisfies Record<Crime, number>,
+  points: { trespass: 1, 'hit-cop': 1, 'wrecked-cop': 4, 'hit-traffic': 1, speeding: 1, 'wrong-lane': 1, jump: 1, chase: 2 } satisfies Record<Crime, number>,
 } as const;
 
 export function levelFor(points: number): number {

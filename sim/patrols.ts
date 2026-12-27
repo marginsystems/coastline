@@ -48,11 +48,6 @@ function officer(id: number, side: 1 | -1, car: Vehicle): Officer {
   return { id, name: 'Malibu PD', side, inv, player: p, pause: PATROL.firstBurst + (side < 0 ? PATROL.startOffset : 0), rounds: 0, aiming: false, path: [] };
 }
 
-function crew(cop: Cop, car: Vehicle): Officer[] {
-  const id = PATROL.firstId + cop.id * 2;
-  return [officer(id, 1, car), officer(id + 1, -1, car)];
-}
-
 function takeWheel(unit: Unit): void {
   const driver = unit.officers.find((a) => a.side > 0), partner = unit.officers.find((a) => a.side < 0);
   if (!driver || !partner || driver.player.alive || !partner.player.alive || partner.player.mode.kind !== 'on-foot') return;
@@ -117,6 +112,7 @@ function transition(unit: Unit, actor: Officer, world: World, returning: boolean
 
 export function createPatrols(world: World, police: Police) {
   const units = new Map<Cop, Unit>();
+  let nextOfficerId: number = PATROL.firstId;
   function assign(cop: Cop, car: Vehicle) {
     if (units.has(cop)) return;
     const unit: Unit = { cop, car, officers: [], lostCar: false, stop: 0, look: 0 };
@@ -125,7 +121,7 @@ export function createPatrols(world: World, police: Police) {
   }
   function relieve(unit: Unit) {
     const { cop, car } = unit;
-    unit.officers.splice(0, unit.officers.length, ...crew(cop, car));
+    unit.officers.splice(0, unit.officers.length, officer(nextOfficerId++, 1, car), officer(nextOfficerId++, -1, car));
     for (const actor of unit.officers) sit(unit, actor);
     unit.stop = 0;
     cop.deployed = cop.crewless = cop.relief = false;
@@ -252,7 +248,7 @@ export function createPatrols(world: World, police: Police) {
   }
   return {
     units, assign, targets, step,
-    isOfficer: (id: number) => targets().some((officer) => officer.id === id),
+    isOfficer: (id: number, target?: CombatTarget) => targets().some((officer) => officer.id === id && (!target || officer === target)),
     displaced(cop: Cop) {
       const unit = units.get(cop);
       if (unit) {

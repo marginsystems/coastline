@@ -205,7 +205,7 @@ export function updateActorRigs(args: ActorRigsUpdateArgs): void {
   let spawnedThisFrame = false;
   for (let i = 0; i < args.sim.bots.length; i++) {
     const b = args.sim.bots[i];
-    if (!b) continue;
+    if (!b || b.bodyCleared) continue;
     const distSq = (b.player.x - args.focusX) ** 2 + (b.player.z - args.focusZ) ** 2;
     if (!args.spawnedBotRigs.has(b.id) && distSq > args.nearBotRigDistSq) {
       if (!args.sceneShown || args.elapsed < args.revealSettleSeconds || spawnedThisFrame) continue;

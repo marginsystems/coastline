@@ -351,6 +351,7 @@ export function createControls(
     },
     requestLock,
     sample(active, ads, driving, takeCommand = true) {
+      if (isTextField(win.document.activeElement)) active = false;
       if (!boarding?.() && !keys.has('AltLeft') && !keys.has('AltRight')) {
         freeLookYaw = freeLookPitch = 0;
       }

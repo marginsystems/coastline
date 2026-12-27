@@ -28,6 +28,7 @@ export function cityRows(city: CitizenSim, traffic: readonly TownCar[], police?:
   }
   for (const id of city.hijackedIds) if (!displaced.has(id)) rows.push([5, id]);
   for (const a of city.active.values()) {
+    if (city.deceased.has(a.id) && !(a.inVehicle && a.wrecked && a.integrity === 0 && city.deceased.get(a.id) === 'none')) continue;
     rows.push([0, ...encodeCitizenTuple({ ...a, paint: a.profile.paint }), a.routeId ?? -1, a.routeS,
       a.routeDirection, a.transitionProgress, a.integrity, a.shoveTimer, +a.indoor, +(a.tripKind === 'leisure'),
       a.blockedSeconds, a.wreckAgeSeconds, a.bypassOffset, a.stride]);

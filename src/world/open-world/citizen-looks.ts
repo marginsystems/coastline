@@ -102,11 +102,11 @@ function accessoryOf(body: CitizenBody, age: CitizenAge, wardrobe: Wardrobe, cod
   return choice(['backpack', 'cap', 'sunglasses', 'coffee'] as const, code >>> 1);
 }
 
-export function citizenLook(profile: Place & Pick<CitizenProfile, 'name' | 'seed'>, districts: readonly DistrictSpec[]): CitizenLook {
+export function citizenLook(profile: Place & Pick<CitizenProfile, 'name' | 'seed' | 'familyRole'>, districts: readonly DistrictSpec[]): CitizenLook {
   const body = citizenBody(profile.name);
   const code = (salt: number): number => scramble(profile.seed, salt);
   const years = share(code(0x41));
-  const age: CitizenAge = years < LOOKS.elderShare ? 'elder' : years < LOOKS.youngShare ? 'young' : 'adult';
+  const age: CitizenAge = profile.familyRole === 'adult-child' ? 'young' : years < LOOKS.elderShare ? 'elder' : years < LOOKS.youngShare ? 'young' : 'adult';
   const wardrobe = wardrobeOf(profile, age, districts, share(code(0x9d)) < LOOKS.sportShare, share(code(0xc7)) < LOOKS.dockShare, share(code(0xb1)) < LOOKS.officeShare);
   const { shirts, trousers } = LOOKS.wardrobes[wardrobe];
   const shoes = wardrobe === 'sport' ? LOOKS.sportShoes : wardrobe === 'harbor' ? LOOKS.harborBoots : LOOKS.shoes;

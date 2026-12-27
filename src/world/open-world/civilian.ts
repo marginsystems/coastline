@@ -39,6 +39,7 @@ const CAST = {
   restWidth: 0.127, restStagger: 0.066, gaze: 0.37, glance: 0.13, nodPeriod: 11, foldRate: 0.76,
   blinkPeriod: 4.52, blinkClose: 0.065, blinkRelease: 0.1, blinkEnd: 0.21,
   far: 25, distantHz: 18, driverHz: 8,
+  braceLean: 0.13, braceTurn: 0.2, lookDown: 0.28, lookAside: 0.64,
 } as const;
 
 const greyLift = new THREE.Color(...CAST.greyLift);
@@ -83,6 +84,11 @@ export function prepareCast(assets: CharacterAssets, file: LoadedGltf | null) {
       clip.tracks.push(...still);
     }
     clips.set(clip.name, clip);
+  }
+  const collapse = clips.get('Death01');
+  if (collapse) {
+    const tracks = collapse.tracks.filter((track) => /^DEF-(spine|neck|head)/.test(track.name));
+    clips.set('SeatedCollapse', new THREE.AnimationClip('SeatedCollapse', collapse.duration, tracks));
   }
   const template = (frame: Frame) => {
     const group = file?.scene.getObjectByName(frame);
@@ -212,7 +218,7 @@ function createCivilian(cast: Cast, frame: Frame) {
   const ragdoll = createPedestrianRagdoll(model, arms);
   const kit = createAccessoryKit(root, head, chest, frame);
   const grip = createGrip(root, model, arms.R, legs[0]?.end ?? hip, CAST.heel);
-  const leash = createLeashHand(root, arms.L);
+  const leash = createLeashHand(root, arms.L, arms.R);
   const cabin = createCabinPose(model);
   const mixer = new THREE.AnimationMixer(model);
   function action(key: string) {
@@ -228,6 +234,10 @@ function createCivilian(cast: Cast, frame: Frame) {
   const walk = action('Walk_Loop'), idle = action('Idle_Loop'), sit = action('Sitting_Idle_Loop'), fall = action('Death01'), drive = action('Driving_Loop');
   const fold = cast.modular ? action('Idle_FoldArms_Loop') : null;
   const nod = cast.modular ? action('Yes') : null;
+  let slump: ReturnType<typeof action> | undefined;
+  let talk: ReturnType<typeof action> | undefined;
+  let interact: ReturnType<typeof action> | undefined;
+  let drink: ReturnType<typeof action> | undefined;
   const point = new THREE.Vector3(), pole = new THREE.Vector3(), centre = new THREE.Vector3();
   const angle = new THREE.Quaternion(), inverse = new THREE.Quaternion(), axis = new THREE.Vector3(0, 1, 0);
   let lastSeed = -1, lastStyle: CivilianStyle | undefined, lastLook: CitizenLook | undefined, sampled = -Infinity;
@@ -303,7 +313,7 @@ function createCivilian(cast: Cast, frame: Frame) {
       root.scale.setScalar(driving ? CABIN.bodyScale : stature);
       const useRagdoll = allowRagdoll && !driving && Boolean(ped.fall && ped.fall.down > 0);
       if (!useRagdoll) ragdoll.reset();
-      const poseRate = driving ? CAST.driverHz : distance > CAST.far ? CAST.distantHz : 0;
+      const poseRate = ped.action?.kind === 'slump' && ped.action.elapsed < ped.action.duration ? 0 : driving ? CAST.driverHz : distance > CAST.far ? CAST.distantHz : 0;
       if (!changed && !flinch && !fallen && !useRagdoll && poseRate > 0 && time >= sampled && time - sampled < 1 / poseRate) return;
       sampled = time;
       const seated = style === 'seated';
@@ -311,22 +321,49 @@ function createCivilian(cast: Cast, frame: Frame) {
       const ragWeight = useRagdoll && ped.fall ? pedestrianRagdollWeight(ped.fall.down) : 0;
       const activeFall = useRagdoll ? 0 : fallen;
       const standing = seated || driving ? 0 : (1 - pace) * (1 - activeFall) * (1 - ragWeight);
-      const folded = (packed & 16) !== 0 && !prop && !ped.dog ? standing * THREE.MathUtils.smoothstep(Math.sin(clock * CAST.foldRate), -0.8, 0.25) : 0;
+      const gesture = ped.action?.kind, elapsed = ped.action?.elapsed ?? 0;
+      const duration = ped.action?.duration ?? 1;
+      const phase = Math.min(0.999, elapsed / duration);
+      const fade = standing * THREE.MathUtils.smoothstep(Math.min(elapsed, duration - elapsed), 0, 0.19);
+      if (gesture === 'talk' && !talk && cast.clips.has('Idle_Talking_Loop')) talk = action('Idle_Talking_Loop');
+      if ((gesture === 'interact' || gesture === 'push') && !interact && cast.clips.has('Interact')) interact = action('Interact');
+      if (gesture === 'coffee' && !drink && cast.clips.has('Consume')) drink = action('Consume');
+      if (driving && gesture === 'slump' && !slump) slump = action('SeatedCollapse');
+      const loss = driving && gesture === 'slump' ? THREE.MathUtils.smoothstep(phase, 0, 1) : 0;
+      slump?.(phase * 0.48, loss * 2);
+      const reply = gesture === 'talk' && talk ? fade : 0;
+      const reach = (gesture === 'interact' || gesture === 'push') && interact ? fade : 0;
+      const sip = gesture === 'coffee' && drink ? fade : 0;
+      talk?.(phase, reply);
+      interact?.(phase, reach);
+      drink?.(phase, sip);
+      const folded = !fold || prop || (ped.dog && !ped.dog.home) ? 0 : gesture === 'guard' ? fade
+        : !gesture && (packed & 16) !== 0 ? standing * THREE.MathUtils.smoothstep(Math.sin(clock * CAST.foldRate), -0.8, 0.25) : 0;
       walk((ped.stride / (cast.stride * stature) + (packed & 255) / 256) % 1, seated || driving ? 0 : pace * (1 - activeFall) * (1 - ragWeight));
-      idle((clock / 3) % 1, Math.max(0, standing - folded) + (useRagdoll ? 1 - ragWeight : 0));
+      idle((clock / 3) % 1, Math.max(0, standing - folded - reply - reach - sip) + (useRagdoll ? 1 - ragWeight : 0));
       sit((clock / 4) % 1, Number(seated));
       drive((clock / 4) % 1, Number(driving));
       fall(0.16 + 0.839 * activeFall, activeFall);
       fold?.((clock / 4) % 1, folded);
       const yes = Math.min(1, (clock % CAST.nodPeriod) / 1.25);
-      nod?.(yes, standing * Math.sin(yes * Math.PI));
+      nod?.(yes, (standing - fade) * Math.sin(yes * Math.PI));
       mixer.update(0);
       const blinkPhase = (clock + (packed & 31) * 0.291) % CAST.blinkPeriod;
       const close = THREE.MathUtils.smoothstep(blinkPhase, 0, CAST.blinkClose);
       const release = THREE.MathUtils.smoothstep(blinkPhase, CAST.blinkRelease, CAST.blinkEnd);
-      const eyesDown = Math.max(fallen, ragWeight);
+      const eyesDown = Math.max(fallen, ragWeight, loss);
       eyelids(Math.max(eyesDown, close * (1 - release)), 0.36 * Math.sin(clock * 1.09 + 0.35) * (1 - eyesDown));
       head.quaternion.multiply(angle.setFromAxisAngle(axis, Math.sin(clock * 1.09) * (ped.waiting || seated ? CAST.gaze : CAST.glance) * (1 - eyesDown)));
+      if (ped.dog?.tension && !useRagdoll) {
+        const tug = ped.dog.tension * (1 - eyesDown);
+        const bearing = Math.atan2(ped.dog.x - ped.x, ped.dog.z - ped.z) - ped.yaw;
+        const side = Math.sin(bearing) * tug;
+        chest.rotation.x -= CAST.braceLean * Math.cos(bearing) * tug;
+        chest.rotation.z += CAST.braceLean * side;
+        chest.rotation.y += CAST.braceTurn * side;
+        head.rotation.x += CAST.lookDown * tug;
+        head.rotation.y += CAST.lookAside * side;
+      }
       if (look?.stoop) {
         const lean = look.stoop * (1 - Math.max(activeFall, ragWeight));
         chest.rotation.x += lean;
@@ -381,12 +418,12 @@ function createCivilian(cast: Cast, frame: Frame) {
         floor = Math.min(floor, root.worldToLocal(hip.getWorldPosition(point)).y - CAST.sitting);
       }
       model.position.y = CAST.clearance - floor;
-      if (ped.dog) leash(ped.dog, fallen === 0);
+      if (ped.dog) leash(ped.dog, fallen === 0, !isHeld(accessory));
       if (!prop || !isHeld(accessory)) return;
       if (fallen > 0) {
         model.updateMatrixWorld(true);
         grip.follow(prop);
-      } else grip.hold(prop, accessory);
+      } else grip.hold(prop, accessory, sip);
     },
     dispose() {
       ragdoll.dispose();

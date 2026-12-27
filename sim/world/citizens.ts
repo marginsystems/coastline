@@ -1,3 +1,4 @@
+import { createHouseholds, type FamilyRole } from './households.ts';
 import { roadPointAt } from './roads.ts';
 import { M } from '../dmath.ts';
 import { clamp, lerp, mod } from '../math.ts';
@@ -25,11 +26,11 @@ import {
   computeHomeAnchor,
   type CitizenWorkRole,
 } from './citizen-workplaces.ts';
-import { buildGraph, findRoute, spotNear } from './gps.ts';
+import { roadGraphFor, findRoute, spotNear, type RoadSpot } from './gps.ts';
 import type { GardenPad, HouseLot } from './neighborhoods.ts';
 import { townCrossings } from './town.ts';
 import { openGround } from './citizen-route.ts';
-import { planTownsfolkWalks, townsfolkProfile, type TownsfolkOuting } from './townsfolk.ts';
+import { townsfolkWalks, townsfolkProfile, type TownsfolkOuting } from './townsfolk.ts';
 import { decomposeWorldTime, WORLD_CLOCK } from './world-clock.ts';
 import type { World } from './world.ts';
 
@@ -39,6 +40,8 @@ export { type CitizenWorkRole } from './citizen-workplaces.ts';
 
 export const CITIZENS = {
   seed: 90265,
+  homeBatch: 8,
+  walkBatch: 16,
   cellMetres: 64,
   bucketMinutes: 5,
   bucketsPerDay: 288,
@@ -138,6 +141,7 @@ export interface CitizenProfile {
   readonly weekendRouteId: number | null;
   readonly weekendDurationMin: number;
   readonly outing?: TownsfolkOuting;
+  readonly familyRole?: FamilyRole;
 }
 
 export type CitizenPhaseKind =
@@ -197,6 +201,7 @@ export interface CitizenRegistry {
   readonly residents: number;
   readonly routes: readonly RoutePolyline[];
   readonly parkingStalls: readonly ParkingStall[];
+  readonly households: ReadonlyMap<number, readonly CitizenProfile[]>;
   readonly homePrimaryByLot: ReadonlyMap<number, number>;
   readonly homeCells: ReadonlyMap<number, readonly number[]>;
   readonly workCells: ReadonlyMap<number, readonly number[]>;
@@ -389,17 +394,40 @@ function registerRouteTransit(
 }
 
 export function buildCitizenWorld(world: World, seed: number = CITIZENS.seed): CitizenRegistry {
+  const steps = planCitizenWorld(world, seed);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
+export async function buildCitizenWorldInSlices(world: World, pause: () => Promise<void>, seed: number = CITIZENS.seed): Promise<CitizenRegistry> {
+  const steps = planCitizenWorld(world, seed);
+  let step = steps.next();
+  while (!step.done) {
+    await pause();
+    step = steps.next();
+  }
+  return step.value;
+}
+
+function* planCitizenWorld(world: World, seed: number): Generator<void, CitizenRegistry> {
   const rng = createRng(seed);
-  const graph = buildGraph(world);
-  const crossings = townCrossings(world);
-  const parkingIndex = buildParkingIndex(world, crossings);
+  const graph = roadGraphFor(world);
+  yield;
+  const parkingIndex = buildParkingIndex(world, townCrossings(world));
+  yield;
   const stallUsage = new Map<number, number>();
   const routes: RoutePolyline[] = [];
   const routeCache = new Map<string, RoutePolyline>();
 
-  const getOrCreateRoute = (ax: number, az: number, bx: number, bz: number, curbYaw?: number): RoutePolyline => {
-    const start = spotNear(world, ax, az);
-    const goal = spotNear(world, bx, bz);
+  const parkingSpots = new Map<ParkingStall, RoadSpot | null>();
+  const getOrCreateRoute = (ax: number, az: number, start: RoadSpot | null, stall: ParkingStall, curbYaw?: number): RoutePolyline => {
+    const { roadX: bx, roadZ: bz } = stall;
+    let goal = parkingSpots.get(stall);
+    if (goal === undefined) {
+      goal = spotNear(world, bx, bz);
+      parkingSpots.set(stall, goal);
+    }
     if (!start || !goal) {
       const fallback = makePolyline(routes.length, [[ax, az], [bx, bz]]);
       routes.push(fallback);
@@ -441,6 +469,7 @@ export function buildCitizenWorld(world: World, seed: number = CITIZENS.seed): C
   const weekendTransit = new Map<number, Map<number, number[]>>();
 
   for (let lotIndex = 0; lotIndex < world.houseLots.length; lotIndex++) {
+    if (lotIndex % CITIZENS.homeBatch === 0) yield;
     const lot = world.houseLots[lotIndex];
     if (!lot) continue;
     const id = citizens.length;
@@ -474,7 +503,7 @@ export function buildCitizenWorld(world: World, seed: number = CITIZENS.seed): C
       8.5,
     );
 
-    const tripRoute = (stall: ParkingStall, returning: boolean) => getOrCreateRoute(drive.x, drive.z, stall.roadX, stall.roadZ,
+    const tripRoute = (stall: ParkingStall, returning: boolean) => getOrCreateRoute(drive.x, drive.z, roadSpot, stall,
       stall.kind === 'curb' ? stall.roadYaw + (returning ? M.PI : 0) : undefined);
     const route = tripRoute(workPark, false);
     const homeRoute = tripRoute(workPark, true);
@@ -632,17 +661,23 @@ export function buildCitizenWorld(world: World, seed: number = CITIZENS.seed): C
     }
   }
 
+  yield;
   const residents = citizens.length;
-  for (const loop of planTownsfolkWalks(world)) {
+  const { households, join } = createHouseholds(world, citizens);
+  for (const loop of townsfolkWalks(world)) {
+    if ((citizens.length - residents) % CITIZENS.walkBatch === 0) yield;
     const id = citizens.length;
     const name = `${rng.pick(FIRST_NAMES) ?? 'Maya'} ${rng.pick(LAST_NAMES) ?? 'Vega'}`;
-    citizens.push(townsfolkProfile(id, name, (seed + id * 7919) >>> 0, loop, rng));
+    const person = join(townsfolkProfile(id, name, (seed + id * 7919) >>> 0, loop, rng));
+    citizens.push(person);
+    if (person.familyRole) pushCell(homeCells, citizenCellKey(person.homeInsideX, person.homeInsideZ), id);
     for (const { x, z } of loop.waypoints) pushCell(workCells, citizenCellKey(x, z), id);
   }
 
   return {
     citizens,
     residents,
+    households,
     routes,
     parkingStalls: parkingIndex.stalls,
     homePrimaryByLot,

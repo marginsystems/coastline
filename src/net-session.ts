@@ -22,6 +22,7 @@ import {
 } from '../net/owa-realtime.ts';
 import { CLOSE, createTicketCache, judgeDrop, RECONNECT, reconnectDelayMs, type DropVerdict } from '../net/reconnect.ts';
 import { createRemoteInterpTrack, stepRemoteInterp, type RemoteInterpTrack } from '../net/remote-interp.ts';
+import type { ResidentDecision } from '../net/resident-wire.ts';
 import { NET, type ActorSnap, type PoseUpdate } from '../net/protocol.ts';
 
 export const NET_RAGDOLL = {
@@ -193,6 +194,7 @@ export interface NetSession {
   sendEvent(event: OwaGameEvent): boolean;
   onEvent(handler: RemoteEventHandler): void;
   onWorld(handler: (world: OwaWorldBaseline) => void): void;
+  onResident?(handler: (decision: ResidentDecision) => void): void;
   onCitizens(handler: (packet: OwaCitizensPacket) => void): void;
   lastReported(fromId: string): { readonly x: number; readonly z: number } | null;
   remoteActors(dt: number): readonly RemoteActorView[];
@@ -231,6 +233,7 @@ export function createNetSession(
   const remotes = new Map<string, RemoteActorView>();
   const tracks = new Map<string, RemoteInterpTrack>();
   const eventHandlers: RemoteEventHandler[] = [];
+  const residentHandlers: ((decision: ResidentDecision) => void)[] = [];
   const worldHandlers: ((world: OwaWorldBaseline) => void)[] = [];
   const city = createWorldPlayback();
   const monitor = playbackMonitor(city);
@@ -390,6 +393,10 @@ export function createNetSession(
       onEvent(fromId, fromName, event) {
         if (seq !== connectSeq || owaClient !== created) return;
         for (const h of eventHandlers) h(fromId, fromName, event);
+      },
+      onResident(decision) {
+        if (seq !== connectSeq || owaClient !== created) return;
+        for (const h of residentHandlers) h(decision);
       },
       onWorld(world) {
         if (seq !== connectSeq || owaClient !== created) return;
@@ -564,6 +571,7 @@ export function createNetSession(
     onEvent(handler) {
       eventHandlers.push(handler);
     },
+    onResident(handler) { residentHandlers.push(handler); },
     onWorld(handler) {
       worldHandlers.push(handler);
     },

@@ -85,11 +85,25 @@ Choose **Settings → Display → Speed units** to switch between km/h and mph. 
 | `G` / `K` / `L` | Dance / gesture / fold arms. Move or press again to stop. |
 | `V` (hold) | Zoom on foot. Left-click to fire while holding V. |
 | `Z` / `B` / `8` | Toggle build mode. X selects stairs directly. |
-| `N` / `Enter` | Open the phone on foot in free roam, then call or cancel a car delivery. N closes the phone. |
+| `N` / `Enter` | Open the phone with N and select a service with Enter. N closes the phone. |
+| `Enter` | Talk to a nearby resident on foot in free roam. Enter sends the line and Esc cancels. |
+| `F2` | Dictate a line when the microphone option is visible. Check the transcript before sending. |
 | `Q` / `R` / `E` | Select **Stairs** / **Wall** / **Floor** in build mode |
 | `T` | Rotate build piece 90° in build mode |
 | `R` | Reload weapon outside build mode |
 | `N` | Recover at the nearest hospital after death in freeroam |
+
+### Talking to residents
+
+Get within six metres and face someone you can see. Ask about their family, job, current task or dog. Ask for directions to a hospital, garage, the pier or the canyon to get a GPS pin. The replies come from the resident’s profile and current situation. People can move away or refuse to talk. Entering a stranger’s home can lead to a warning, a police call or a shove. If you entered the wrong house, a quick apology to the resident who warned you can buy five seconds to leave.
+
+Typing is always available. On supported browsers the microphone records one short English phrase when you request it. Your browser may send audio to its speech service. Coastline keeps no recordings or transcript history. The direct game allows 20 microphone starts per browser per UTC day and can read replies aloud when sound is on. On the official Arcade game page, voice requires a signed-in account and the Arcade voice prompt. The Arcade handles the microphone, limits use to 20 lines a day and shares only the text you send. Embedded replies use subtitles.
+
+### Free-roam consequences
+
+A direct gunshot from a player kills a resident, an armed local or an officer on foot. Police can send a replacement crew. Battle royale and combat between players keep their normal health and shield rules.
+
+Solo play saves fallen residents and armed locals in the current browser. Multiplayer uses a separate list of resident deaths for each room, including when another player takes over traffic. Rejoining an active room keeps that history. It clears when the room expires or the server restarts.
 
 ## Checks
 

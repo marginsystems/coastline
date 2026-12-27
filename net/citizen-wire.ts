@@ -71,6 +71,8 @@ export interface HitReceipt {
 
 export interface OwaCitizenInterrupt extends HitReceipt {
   readonly hijack?: 1;
+  readonly fatal?: 1;
+  readonly pedestrian?: 1;
   readonly id: number;
   readonly d: number;
   readonly st: number;
@@ -244,6 +246,8 @@ export function parseCitizenInterruptPayload(raw: Record<string, unknown>): OwaC
   if (id < 0 || !Number.isInteger(id)) return null;
   const base: OwaCitizenInterrupt = {
     ...(raw['hijack'] === 1 ? { hijack: 1 } : {}),
+    ...(raw['fatal'] === 1 ? { fatal: 1 } : {}),
+    ...(raw['pedestrian'] === 1 ? { pedestrian: 1 } : {}),
     id,
     d: Math.min(CITIZEN_WIRE.maxDelayMinutes, Math.max(0, d)),
     st: Math.min(CITIZEN_WIRE.maxMoodHit, Math.max(0, st)),
@@ -277,6 +281,8 @@ export function compactCitizenInterruptPayload(e: OwaCitizenInterrupt): Record<s
     dmg: Math.round(e.dmg),
   };
   if (e.hijack === 1) out['hijack'] = 1;
+  if (e.fatal === 1) out['fatal'] = 1;
+  if (e.pedestrian === 1) out['pedestrian'] = 1;
   if (e.hit !== undefined) {
     out['hit'] = e.hit;
     out['px'] = round2(clampSym(e.px ?? 0, CITIZEN_WIRE.maxSeparation));

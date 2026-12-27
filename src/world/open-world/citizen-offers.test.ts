@@ -52,7 +52,7 @@ test('a citizen looks the same on foot, at the wheel and after losing the car', 
   }
   assert.deepEqual(offers.identify(3), { seed: registry.citizens[3]?.seed, look: offers.looks[3] });
   assert.equal(offers.identify(-1), null);
-  assert.equal(loser.key, 10 + registry.citizens.length);
+  assert.equal(loser.key, 10 + registry.citizens.length + 3);
   assert.ok(loser.key < EJECTED_WALKER_KEY - registry.citizens.length);
 });
 

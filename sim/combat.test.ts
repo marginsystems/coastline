@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import RAPIER from '@dimforge/rapier3d-deterministic-compat';
 import { BOUNTY_RULES } from './bounties.ts';
 import { applyCombatDamage, COMBAT_RULES, computeShotSpread, fireActorWeapon, pelletSpreadOffset, rayHitsCylinder, vehicleRayLimit, type SimEvent } from './combat.ts';
-import { createCoastlineSim } from './game.ts';
+import { createCoastlineSim, SIM_RULES } from './game.ts';
 import { BTN, type InputFrame } from './input.ts';
 import { activeWeapon, giveFreeroamLoadout, selectHotbar } from './inventory.ts';
 import { placePlayerOnFoot } from './player.ts';
@@ -55,6 +55,36 @@ test('bullets damage and explode vehicles, traffic hits launch ragdoll, auto-rel
   assert.ok(hitEvts.some((e) => e.kind === 'player-damaged'), 'expected player-damaged from traffic impact');
   assert.ok(h.player.ragdoll !== null, 'expected ragdoll launch from traffic car hit');
   assert.ok(h.player.shield < 50 || h.player.hp < 100);
+});
+
+test('a direct rifle hit kills shielded local bots and officers once but preserves human and Battle Royale shields', () => {
+  for (const kind of ['bounty', 'officer', 'human', 'br'] as const) {
+    const sim = createCoastlineSim({ seed: 4242, startInCar: false, initialMode: kind === 'br' ? 'br' : 'freeroam' });
+    sim.brElapsed = SIM_RULES.brGraceSeconds;
+    sim.street.refresh(kind === 'officer');
+    const target = kind === 'officer' ? [...sim.street.patrols.units.values()][0]?.officers[0]
+      : kind === 'human' ? sim.addHuman(2, 'Guest') : sim.bots[0];
+    assert.ok(target);
+    const shooter = sim.primaryHuman();
+    giveFreeroamLoadout(shooter.inv);
+    placePlayerOnFoot(shooter.player, 0.65, 70, 0, 0);
+    placePlayerOnFoot(target.player, 0, 70, 6, Math.PI);
+    target.player.hp = target.player.shield = 100;
+    if (kind === 'bounty') sim.bounty.targetBotId = target.id;
+    const events = sim.step(new Map([[1, { b: BTN.ACTIVE | BTN.FIRE | BTN.FIRE_P | BTN.ADS, yaw: 0, pitch: -0.1 }]]));
+    const hit = events.find((event) => event.kind === 'hit' && event.targetId === target.id);
+    const fatal = kind === 'officer' || kind === 'bounty';
+    assert.ok(hit?.kind === 'hit' && hit.shieldHit && !hit.headshot, kind);
+    assert.equal(hit.kill, fatal, kind);
+    assert.equal(hit.shieldBroken, fatal, kind);
+    assert.equal(target.player.alive, !fatal, kind);
+    assert.equal(shooter.kills, Number(fatal), kind);
+    assert.equal(events.filter((event) => event.kind === 'kill' && event.victimId === target.id).length, Number(fatal), kind);
+    if (kind === 'bounty') {
+      assert.equal(sim.fallenLocals.get(target.id), target.name);
+      assert.ok(events.some((event) => event.kind === 'bounty-claimed' && event.reward === BOUNTY_RULES.reward));
+    }
+  }
 });
 
 test('shot events distinguish a solid impact from reaching maximum range', () => {

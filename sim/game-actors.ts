@@ -1,9 +1,9 @@
-import { archetypeLoadoutFor, BOT_TACTICS, clearBotRetreat, recordBotThrow } from './bot-tactics.ts';
-import { BOT_TUNE, botThink, giveBotFreeroamLoadout, pickBotRespawnSpot, type BotActor, type TargetView } from './bots.ts';
+import { BOT_TACTICS, recordBotThrow } from './bot-tactics.ts';
+import { botThink, type BotActor, type TargetView } from './bots.ts';
 import { BOUNTY_RULES, type BountyState } from './bounties.ts';
 import { BUILD_GRID, type BuildState } from './building.ts';
 import type { CarInput } from './car.ts';
-import { canClearBody, cityLocalAnchorsFor, hiddenSpots } from './city-locals.ts';
+import { canClearBody } from './city-locals.ts';
 import { DT, TICK_HZ } from './clock.ts';
 import { applyCombatDamage, COMBAT_RULES, fireActorWeapon, type CombatTarget, type SimEvent } from './combat.ts';
 import { M } from './dmath.ts';
@@ -114,6 +114,7 @@ export function createEliminationHandler(
     readonly mode: GameMode;
     readonly humans: ReadonlyMap<number, HumanActor>;
     readonly bots: readonly BotActor[];
+    readonly fallenLocals?: Map<number, string>;
     readonly bounty: BountyState;
     readonly aliveCount: () => number;
   },
@@ -145,6 +146,10 @@ export function createEliminationHandler(
       if (killerBot) killerBot.kills++;
     }
     const victimHuman = ctx.humans.get(victimId);
+    if (!victimHuman && ctx.mode === 'freeroam') {
+      const local = ctx.bots.find((b) => b.id === victimId);
+      if (local) ctx.fallenLocals?.set(local.id, local.name);
+    }
     if (victimHuman) victimHuman.streak = 0;
     if (victimHuman && ctx.mode === 'br') {
       victimHuman.place = ctx.aliveCount() + 1;
@@ -215,27 +220,25 @@ export interface StepBotContext {
   readonly rebuildDynamicColliders: () => BoxCollider[];
 }
 
+export function restoreLocal(bot: BotActor, fallen: ReadonlyMap<number, string>): void {
+  const killed = fallen.get(bot.id) === bot.name;
+  bot.player.shield = killed ? 0 : 50;
+  if (!killed) return;
+  bot.bodyCleared = true;
+  bot.player.alive = false;
+  bot.player.hp = 0;
+}
+
 export function stepSimBot(bot: BotActor, canFire: boolean, brStorm: boolean, ctx: StepBotContext, botDt = DT): void {
   const { world, humans, targets, targetViews, vehicles, builds, police, loot, zone, throwables, dropSites, rng, elimHandler, events } = ctx;
+  if (bot.bodyCleared) return;
   if (bot.player.ragdoll) stepPlayerRagdoll(bot.player, world, botDt);
   if (!bot.player.alive) {
     if (brStorm) return;
     bot.downSeconds = (bot.downSeconds ?? 0) + botDt;
     if ((ctx.tick + bot.id) % SIM_RULES.bodyCheckTicks !== 0) return;
     const watchers = Array.from(humans.values(), (h) => h.player);
-    if (canClearBody(world, bot.player, bot.downSeconds, watchers)) {
-      const anchors = cityLocalAnchorsFor(world, BOT_TUNE.spawnClearRadius, BOT_TUNE.spawnClearBottomLift);
-      const spot = pickBotRespawnSpot(hiddenSpots(world, anchors, watchers, rng.int(0, anchors.length)), watchers, 0);
-      if (!spot) return;
-      bot.downSeconds = 0;
-      bot.player.hp = MOVE.maxHp; bot.player.shield = 50; bot.player.alive = true;
-      bot.alertTimer = 0; bot.provokedTimer = 0; bot.peacefulPause = 0; bot.cachedTargetId = null; bot.healCooldown = 0; bot.thinkTimer = 0;
-      bot.tactics.throwCooldown = 0; bot.tactics.lastDamagedAge = BOT_TACTICS.initialDamagedAge; clearBotRetreat(bot.tactics);
-      giveBotFreeroamLoadout(bot.inv, bot.id + ctx.tick, rng);
-      const stock = archetypeLoadoutFor(bot.tactics.archetype).throwables;
-      bot.inv.throwables = { frag: stock.frag, smoke: stock.smoke, emp: stock.emp };
-      placePlayerOnFoot(bot.player, spot.x, world.groundAt(spot.x, spot.z), spot.z, 0, false);
-    }
+    if (canClearBody(world, bot.player, bot.downSeconds, watchers)) bot.bodyCleared = true;
     return;
   }
   if (bot.player.ragdoll) return;

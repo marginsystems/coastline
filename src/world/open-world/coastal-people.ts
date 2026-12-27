@@ -1,3 +1,4 @@
+import type { CitizenAction } from '../../../sim/world/citizen-interaction.ts';
 import type { VehicleKind } from '../../../sim/world/vehicle-contact.ts';
 import type { CitizenDog } from './citizen-dogs.ts';
 import type { CitizenAccessory, CitizenLook } from './citizen-looks.ts';
@@ -19,10 +20,12 @@ export interface CoastalPose {
   roll?: number;
   fallen?: number;
   flinch?: number;
+  readonly resident?: boolean;
   fall?: PedestrianFallState;
   look?: CitizenLook;
   accessory?: CitizenAccessory | null;
   dog?: CitizenDog | null;
+  action?: CitizenAction;
 }
 
 export type CoastalVisitor = (pose: CoastalPose, seed: number, style: CivilianStyle, key: number) => void;

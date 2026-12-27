@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
+import type { OwaWorldBaseline } from '../net/owa-realtime.ts';
+import type { ResidentDecision } from '../net/resident-wire.ts';
+import { propLayout } from '../sim/world/prop-sync.ts';
 import type { OwaCitizensPacket } from '../net/citizen-wire.ts';
 import { createPickup } from '../sim/pickup.ts';
 import { encodeCitizenTuple } from '../sim/world/citizen-sync.ts';
@@ -201,6 +204,8 @@ test('handlePlayerWalkerShot forwards knockdown impulse online and panicWalkersN
     const camera = new THREE.PerspectiveCamera();
     let onCitizensCb: ((packet: OwaCitizensPacket) => void) | null = null;
     const sent: Record<string, unknown>[] = [];
+    let canSend = true;
+    const room: { join?(world: OwaWorldBaseline): void; decide?(result: ResidentDecision): void } = {};
     const session = createLivingCitySession({
       openWorld: { world: malibu, activity: { trafficCars: [] } } as unknown as Parameters<typeof createLivingCitySession>[0]['openWorld'],
       stage: { scene, camera, compile: async () => undefined } as unknown as Parameters<typeof createLivingCitySession>[0]['stage'],
@@ -208,17 +213,18 @@ test('handlePlayerWalkerShot forwards knockdown impulse online and panicWalkersN
       atmosphere: { setClockAnchor: () => undefined } as unknown as Parameters<typeof createLivingCitySession>[0]['atmosphere'],
       net: {
         state: 'online' as const,
-        onWorld: () => undefined,
+        onWorld: (handler: (world: OwaWorldBaseline) => void) => { room.join = handler; },
+        onResident: (handler: (result: ResidentDecision) => void) => { room.decide = handler; },
         onEvent: () => undefined,
         onCitizens: (cb: (packet: OwaCitizensPacket) => void) => { onCitizensCb = cb; },
-        sendEvent: (evt: Record<string, unknown>) => { sent.push(evt); return true; },
+        sendEvent: (evt: Record<string, unknown>) => { if (!canSend) return false; sent.push(evt); return true; },
       } as unknown as Parameters<typeof createLivingCitySession>[0]['net'],
       audio: { play: () => undefined },
     });
 
     assert.ok(onCitizensCb);
     const emit = onCitizensCb as (packet: OwaCitizensPacket) => void;
-    emit({
+    const packet = {
       minute: 500,
       list: [
         encodeCitizenTuple({
@@ -232,7 +238,8 @@ test('handlePlayerWalkerShot forwards knockdown impulse online and panicWalkersN
           inVehicle: false, braking: false, wrecked: false, walking: true, delayMinutes: 0,
         }),
       ],
-    });
+    };
+    emit(packet);
 
     const hit = session.handlePlayerWalkerShot({ x: 4, y: 1.65, z: 20 }, { x: 1, y: 0, z: 0 }, 20, 90);
     assert.ok(hit && hit.killed);
@@ -244,6 +251,26 @@ test('handlePlayerWalkerShot forwards knockdown impulse online and panicWalkersN
     const scared = session.panicWalkersNear(10, 20, 28);
     assert.ok(scared >= 1);
     assert.equal(session.activity.sim.memories.size, 0);
+    assert.ok(room.join && room.decide);
+    room.join({ layout: propLayout(malibu), props: [], deaths: [{ id: 71, status: 'home', vx: 0, vz: 0 }] });
+    emit(packet);
+    const resident = session.handlePlayerWalkerShot({ x: 4, y: 1.65, z: 20 }, { x: 1, y: 0, z: 0 }, 20, 90, 'ar');
+    assert.ok(resident?.relayed && resident.citizenId === 72);
+    assert.equal(sent.at(-1)?.['k'], 'shot');
+    assert.equal(sent.at(-1)?.['resident'], 72);
+    room.decide({ id: 72, status: 'alive', vx: 0, vz: 0 });
+    assert.deepEqual([...session.activity.sim.deceased], [[71, 'home']]);
+    emit(packet);
+    canSend = false;
+    const failed = session.handlePlayerWalkerShot({ x: 4, y: 1.65, z: 20 }, { x: 1, y: 0, z: 0 }, 20, 90, 'ar');
+    assert.equal(failed?.citizenId, 72);
+    assert.equal(failed?.relayed, false);
+    assert.equal(failed?.killed, false);
+    assert.equal(failed?.headshot, false);
+    assert.equal(failed?.damage, 0);
+    assert.deepEqual([...session.activity.sim.deceased], [[71, 'home']]);
+    room.join({ layout: propLayout(malibu), props: [], deaths: [] });
+    assert.equal(session.activity.sim.deceased.size, 0);
     session.dispose();
   } finally {
     (globalThis as { document?: unknown }).document = prevDoc;

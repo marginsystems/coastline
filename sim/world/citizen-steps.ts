@@ -215,6 +215,7 @@ export function collectParkedDestinationCars(
   memories: ReadonlyMap<number, CitizenMemory> | undefined,
   out: ParkedDestinationCar[],
   locations?: Map<number, CitizenCarLocation>,
+  deceased?: ReadonlyMap<number, CitizenCarLocation>,
 ): void {
   out.length = 0;
   const r2 = radius * radius;
@@ -237,7 +238,7 @@ export function collectParkedDestinationCars(
 
         let loc: CitizenCarLocation;
         const hint = liveHints.get(id);
-        const cached = locations?.get(id);
+        const cached = deceased?.get(id) ?? locations?.get(id);
         if (cached) loc = cached;
         else if (hint) {
           loc = carLocationForPhase(hint.phase, hint.inVehicle, hint.wrecked);

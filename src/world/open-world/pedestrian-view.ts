@@ -274,6 +274,7 @@ export function buildPedestrianView(capacity: number, prepare?: (object: THREE.O
       slot.look = ped.look;
       slot.accessory = ped.accessory;
       slot.dog = ped.dog;
+      slot.action = ped.action;
       slot.seed = seed;
       slot.packed = packed;
       slot.time = time;

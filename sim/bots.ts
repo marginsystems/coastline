@@ -214,6 +214,7 @@ export interface BotActor {
   readonly tactics: BotTacticalState;
   readonly skill: number;
   downSeconds?: number;
+  bodyCleared?: boolean;
 }
 
 export interface TargetView {

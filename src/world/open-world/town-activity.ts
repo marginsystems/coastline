@@ -16,6 +16,7 @@ import { buildDogView } from './dog-view.ts';
 import { createPedestrianImpact } from './pedestrian-impact.ts';
 import { GAIT } from './town-gait.ts';
 import { buildPedestrianView } from './pedestrian-view.ts';
+import { driverHit } from './cabin-hit.ts';
 import { createTrafficDrivers } from './traffic-drivers.ts';
 import type { Physics } from '../../../sim/physics.ts';
 import type { GroundProbe } from '../../character/foot-plant.ts';
@@ -165,9 +166,8 @@ export function buildTownActivity(
         const visitorPace = damp(visitorPaces.get(key) ?? 0, person.walking ? 1 : 0, GAIT.stopDamping, dt);
         visitorPaces.set(key, visitorPace);
         const distance = (person.x - x) ** 2 + (person.z - z) ** 2;
-        const baseReaction = style === 'driver' ? undefined : impacts.observe(key, person, style === 'seated');
-        const reaction = person.flinch ? Math.max(baseReaction ?? 0, person.flinch) : baseReaction;
-        walkers.add(person, seed, seconds, visitorPace, person.fallen ?? 0, style, distance, detail, reaction);
+        const reaction = person.resident || style === 'driver' || person.fall ? 0 : impacts.observe(key, person, style === 'seated');
+        walkers.add(person, seed, seconds, visitorPace, person.fallen ?? 0, style, distance, detail, Math.max(person.flinch ?? 0, reaction));
         if (person.dog) dogs.add(person, Math.sqrt(distance), detail);
       });
       drivers.draw(x, z, (person, seed, style, key, body) => {
@@ -177,7 +177,7 @@ export function buildTownActivity(
         person.fall = body && body.down > 0
           ? { vx: body.vx, vy: body.vy ?? 0, vz: body.vz, spin: (key & 1) === 0 ? 2.4 : -2.4, down: body.down, duration: body.fallDuration ?? TOWN.fallSeconds, groundY: body.groundY ?? 0 }
           : undefined;
-        const reaction = body ? impacts.observe(-1 - key, person, false, body) : undefined;
+        const reaction = body && !drivers.killed(key) ? impacts.observe(-1 - key, person, false, body) : undefined;
         walkers.add(person, seed, seconds, pace, fallen, style, (person.x - x) ** 2 + (person.z - z) ** 2, detail, reaction);
       });
       walkers.finish((contact) => dogs.finish(seconds, contact));
@@ -240,15 +240,27 @@ export function buildTownActivity(
           hitIndex = i;
         }
       }
-      const person = impacts.hit(origin, dir, Math.min(bestDist, pedestrianLimit));
-      if (person) return person;
+      const person = impacts.hit(origin, dir, Math.min(bestDist, pedestrianLimit), (key) => key >= 0 || !drivers.killed(-1 - key));
+      if (person) {
+        if (person.index < 0) drivers.kill(-1 - person.index);
+        return person;
+      }
       if (hitIndex < 0) return null;
       const prev = trafficHp[hitIndex] ?? 140;
+      const car = cars[hitIndex], snap = trafficViews[hitIndex];
+      if (car && prev > 0 && car.integrity !== 0 && !drivers.killed(hitIndex)) {
+        const hit = driverHit(car.ambulance ? 'ambulance' : 'sedan', car, 0, origin, dir, Math.min(maxDist, pedestrianLimit));
+        if (hit && drivers.killSeated(hitIndex)) {
+          car.integrity = trafficHp[hitIndex] = 0;
+          car.braking = true;
+          if (car.structure) car.structure.glass = true;
+          if (snap) snap.wrecked = true;
+          return { index: -1 - hitIndex, x: hit.x, y: hit.y, z: hit.z, pedestrian: true, destroyed: false };
+        }
+      }
       const next = Math.max(0, prev - damage);
       trafficHp[hitIndex] = next;
-      const snap = trafficViews[hitIndex];
       if (snap && next <= 0) snap.wrecked = true;
-      const car = cars[hitIndex];
       if (car) {
         strikeWorldPoint(car, 0, origin.x + dir.x * bestDist, origin.y + dir.y * bestDist, origin.z + dir.z * bestDist, damage);
         car.integrity = next;

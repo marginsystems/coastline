@@ -11,7 +11,7 @@ export function refreshParking(sim: CitizenSim, observers: readonly ObserverPoin
   sim.parked.length = 0;
   for (const observer of observers) {
     collectParkedDestinationCars(sim.registry, observer.x, observer.z, radius, sim.lastTotalMinutes,
-      sim.activeVehicleIds, sim.active, sim.memories, parked, locations);
+      sim.activeVehicleIds, sim.active, sim.memories, parked, locations, sim.deceased);
     for (const car of parked) {
       if (seen.has(car.stallId) || sim.hijackedIds.has(car.citizenId)) continue;
       seen.add(car.stallId);

@@ -64,9 +64,9 @@ function createLeashes(most: number) {
   return {
     mesh,
     begin() { count = 0; },
-    string(from: THREE.Vector3, to: THREE.Vector3, floor: number) {
+    string(from: THREE.Vector3, to: THREE.Vector3, floor: number, tension: number) {
       if (count >= most) return;
-      const sag = leashSag(from.distanceTo(to), DOG_VIEW.leashLength);
+      const sag = leashSag(from.distanceTo(to), DOG_VIEW.leashLength) * (1 - tension);
       for (let i = 0; i < rings; i++) {
         leashPoint(from, to, i / steps, sag, floor, point);
         leashPoint(from, to, (i + 0.5) / steps, sag, floor, next);
@@ -157,10 +157,10 @@ export function buildDogView() {
         const rig = borrow(dog.breed, dog.owner), shape = DOG_SHAPES[dog.breed];
         rig.pose(dog, time);
         contact?.(dog.x, dog.y, dog.z, dog.yaw, shape.width * DOG_VIEW.contactWidth, shape.length * DOG_VIEW.contactLength);
-        if (distance > DOG_VIEW.leashReach) continue;
+        if (dog.home || distance > DOG_VIEW.leashReach) continue;
         hand.set(dog.hand.x, dog.hand.y, dog.hand.z).multiplyScalar(stature).applyAxisAngle(up, yaw);
         hand.x += x; hand.y += y; hand.z += z;
-        leashes.string(hand, rig.collar(collar), dog.y + DOG_VIEW.floor);
+        leashes.string(hand, rig.collar(collar), dog.y + DOG_VIEW.floor, dog.tension ?? 0);
       }
       for (const entry of pool) entry.rig.mesh.visible = entry.used;
       leashes.finish();

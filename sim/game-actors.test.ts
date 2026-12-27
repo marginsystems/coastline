@@ -5,7 +5,6 @@ import { applyCombatDamage } from './combat.ts';
 import { createCoastlineSim } from './game.ts';
 import { BTN } from './input.ts';
 import { MOVE } from './player.ts';
-import { canSee } from './sight.ts';
 
 const PLAN = { watchSeconds: 20, awaySeconds: 40, corner: { x: 900, z: 380 }, bodies: 6, spread: 4 } as const;
 
@@ -49,26 +48,22 @@ test('a local shot in front of the player lies there while watched, whatever the
   }
 });
 
-test('locals come back only after lying for a few seconds, from out of sight to out of sight', () => {
+test('locals remain dead after the player leaves, even through a Battle Royale round', () => {
   const { sim, p, step, shoot } = townWithBodies();
   step();
   shoot();
   Object.assign(p, PLAN.corner);
   p.y = sim.world.groundAt(p.x, p.z);
-  const back = new Map<number, number>();
-  for (let i = 1; i <= PLAN.awaySeconds * sim.tickHz && back.size < sim.bots.length; i++) {
-    step();
-    for (const bot of sim.bots) {
-      if (!bot.player.alive || back.has(bot.id)) continue;
-      back.set(bot.id, i / sim.tickHz);
-      assert.equal(canSee(sim.world, p, bot.player, { always: CITY_LOCAL_TUNE.respawnSeenMetres }), false, `local ${bot.id} appeared in view`);
-    }
-  }
-  assert.equal(back.size, sim.bots.length, 'every local is back in town');
-  for (const seconds of back.values()) assert.ok(seconds >= CITY_LOCAL_TUNE.lieSeconds - 0.1, `one was back after ${seconds} s`);
+  for (let i = 0; i < PLAN.awaySeconds * sim.tickHz; i++) step();
+  assert.ok(sim.bots.every((bot) => !bot.player.alive && bot.bodyCleared));
+  assert.equal(sim.fallenLocals.size, PLAN.bodies);
+  sim.switchMode('br');
+  assert.ok(sim.bots.every((bot) => bot.player.alive));
+  sim.switchMode('freeroam');
+  assert.equal(sim.bots.filter((bot) => !bot.player.alive && bot.bodyCleared).length, PLAN.bodies);
 });
 
-test('a player camping next to a body only has to look away for the town to get its local back', () => {
+test('a player looking away lets the body clear without reviving the local', () => {
   const { sim, p, step, shoot, face } = townWithBodies();
   step();
   shoot();
@@ -80,5 +75,5 @@ test('a player camping next to a body only has to look away for the town to get 
   for (let i = 0; i < (CITY_LOCAL_TUNE.watchedLieSeconds - 1) * sim.tickHz; i++) step();
   assert.ok(sim.bots.every((bot) => !bot.player.alive));
   for (let i = 0; i < 4 * sim.tickHz; i++) step();
-  assert.ok(sim.bots.every((bot) => bot.player.alive));
+  assert.ok(sim.bots.every((bot) => !bot.player.alive && bot.bodyCleared));
 });

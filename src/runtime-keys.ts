@@ -115,6 +115,7 @@ export interface RuntimeKeyDeps {
   readonly getBuildRotSteps: () => number;
   readonly setBuildRotSteps: (next: number) => void;
   readonly throwables?: ThrowableController;
+  readonly composingMessage?: () => boolean;
   readonly canManualRespawn?: () => boolean;
   readonly phone?: { readonly open: boolean };
 }
@@ -132,7 +133,7 @@ export function installRuntimeKeys(deps: RuntimeKeyDeps): void {
     };
   };
   deps.win.document.addEventListener('pointerlockchange', () => {
-    if (deps.win.document.pointerLockElement !== null) return;
+    if (deps.win.document.pointerLockElement !== null || deps.composingMessage?.()) return;
     if (shouldOpenMenuOnPointerUnlock(captureState())) {
       deps.lobbyBoard.close();
       deps.hud.menu.open();

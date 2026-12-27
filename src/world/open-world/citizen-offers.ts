@@ -1,3 +1,4 @@
+import type { CitizenAction } from '../../../sim/world/citizen-interaction.ts';
 import { isIndoorPhase } from '../../../sim/world/citizen-schedule.ts';
 import type { CitizenPhaseKind, CitizenRegistry } from '../../../sim/world/citizens.ts';
 import type { WorldMap } from '../../../sim/world/malibu.ts';
@@ -24,6 +25,7 @@ export interface OfferedCitizen {
   readonly walking: boolean;
   readonly inVehicle: boolean;
   readonly wrecked: boolean;
+  readonly action?: CitizenAction;
 }
 
 export interface CitizenOfferSources {
@@ -45,14 +47,14 @@ export interface CitizenIdentity {
 export function createCitizenOffers(map: Pick<WorldMap, 'districts'>, sources: CitizenOfferSources) {
   const { registry, falls, flinches, taken } = sources;
   const looks = registry.citizens.map((profile) => citizenLook(profile, map.districts));
-  const pose: CoastalPose = { x: 0, y: 0, z: 0, yaw: 0, stride: 0, walking: false, waiting: false, fallen: 0, flinch: 0 };
+  const pose: CoastalPose = { resident: true, x: 0, y: 0, z: 0, yaw: 0, stride: 0, walking: false, waiting: false, fallen: 0, flinch: 0 };
   let day = 1;
 
   const place = (x: number, y: number, z: number, yaw: number, stride: number, walking: boolean, waiting: boolean, flinch: number): void => {
     pose.x = x; pose.y = y; pose.z = z;
     pose.vehicleKind = undefined; pose.pitch = pose.roll = 0;
     pose.yaw = yaw; pose.stride = stride; pose.walking = walking; pose.waiting = waiting;
-    pose.fallen = 0; pose.flinch = flinch; pose.fall = undefined; pose.dog = null;
+    pose.fallen = 0; pose.flinch = flinch; pose.fall = undefined; pose.dog = null; pose.action = undefined;
   };
   const flinchOf = (id: number): number => {
     const left = flinches.get(id) ?? 0;
@@ -67,7 +69,7 @@ export function createCitizenOffers(map: Pick<WorldMap, 'districts'>, sources: C
     pose.fallen = walkerFallShare(fall.down, fall.duration);
     pose.fall = {
       vx: fall.vx, vy: fall.vy, vz: fall.vz, spin: fall.spin, down: fall.down, duration: fall.duration,
-      groundY: sources.groundY(fall.x, fall.z),
+      groundY: fall.floor ?? sources.groundY(fall.x, fall.z),
     };
   };
 
@@ -84,7 +86,7 @@ export function createCitizenOffers(map: Pick<WorldMap, 'districts'>, sources: C
     ) {
       const distance = (x: number, z: number): number =>
         focusX === undefined || focusZ === undefined ? 0 : Math.hypot(x - focusX, z - focusZ);
-      for (const { id, phase, x, z, yaw, stride, walking, inVehicle, wrecked } of citizens) {
+      for (const { id, phase, x, z, yaw, stride, walking, inVehicle, wrecked, action } of citizens) {
         const profile = registry.citizens[id];
         const seed = profile?.seed ?? id, look = looks[id], key = keyOffset + id;
         const fall = falls.get(id);
@@ -99,39 +101,54 @@ export function createCitizenOffers(map: Pick<WorldMap, 'districts'>, sources: C
         if (phase === 'sleeping') continue;
         const away = distance(x, z);
         if (inVehicle) {
-          if (wrecked || taken.has(id) || away > CITIZEN_REACH.driver || !sources.hasVehicle(id)) continue;
+          if ((wrecked && action?.kind !== 'slump') || taken.has(id) || away > CITIZEN_REACH.driver || !sources.hasVehicle(id)) continue;
           const rig = sources.vehicleRig(id);
           place(x, rig?.y ?? 0, z, yaw, 0, false, false, 0);
           pose.vehicleKind = 'sedan';
           pose.pitch = rig?.pitch ?? 0;
           pose.roll = rig?.roll ?? 0;
           wear(look, phase, true, false);
+          pose.action = action;
           offer(pose, seed, 'driver', key);
         } else if (isIndoorPhase(phase)) {
           if (away > CITIZEN_REACH.indoor) continue;
           const home = phase === 'at-home';
           const floor = home ? profile?.homeFloorY ?? 0.12 : profile?.workFloorY ?? 0.06;
           const role = phase === 'at-work' && profile ? profile.workRole : 'street';
-          place(x, floor, z, yaw, 0, false, true, flinchOf(id));
+          place(x, floor, z, yaw, stride, walking, !walking, flinchOf(id));
+          if (home) pose.dog = sources.dogOf(id);
           wear(look, phase, false, true);
+          pose.action = action;
           if (role !== 'street') pose.accessory = null;
+          else if (action?.kind === 'coffee') pose.accessory = 'coffee';
           offer(pose, seed, role, key);
         } else {
           if (away > CITIZEN_REACH.walker) continue;
           place(x, sources.groundY(x, z), z, yaw, stride, walking, !walking, flinchOf(id));
           wear(look, phase, false, false);
+          pose.action = action;
           pose.dog = sources.dogOf(id);
           offer(pose, seed, 'street', key);
         }
       }
-      let index = 0;
       for (const driver of evicted) {
         if (distance(driver.x, driver.z) > CITIZEN_REACH.walker) continue;
         const fall = falls.get(-1 - driver.id), flinch = flinchOf(-1 - driver.id);
         if (fall && fall.down > 0) drop(fall, driver.stride, flinch);
         else place(driver.x, sources.groundY(driver.x, driver.z), driver.z, driver.yaw, driver.stride, driver.walking, !driver.walking, flinch);
         wear(looks[driver.id], 'walking-home', true, false);
-        offer(pose, driver.seed, 'street', keyOffset + registry.citizens.length + index++);
+        offer(pose, driver.seed, 'street', keyOffset + registry.citizens.length + driver.id);
+      }
+      for (const [key, fall] of falls) {
+        if (!fall.fatal || distance(fall.x, fall.z) > CITIZEN_REACH.walker) continue;
+        const id = key < 0 ? -1 - key : key;
+        const profile = registry.citizens[id];
+        if (!profile) continue;
+        drop(fall, 0, flinchOf(key));
+        wear(looks[id], fall.fatal, false, isIndoorPhase(fall.fatal));
+        pose.accessory = null;
+        const role = fall.fatal === 'at-work' ? profile.workRole : 'street';
+        offer(pose, profile.seed, role, keyOffset + (key < 0 ? registry.citizens.length : 0) + id);
       }
     },
   };

@@ -1,4 +1,7 @@
 import './styles/driving-lab.css';
+import { buildCitizenWorldInSlices } from '../sim/world/citizens.ts';
+import { createCitizenSimFromRegistry, type CitizenSim } from '../sim/world/citizen-state.ts';
+import { townCrossings } from '../sim/world/town.ts';
 import { placeCar } from '../sim/world/drive.ts';
 import { loadDrivingLab, mountLabMenu } from './hud/driving-lab.ts';
 import './styles/hud.css';
@@ -57,6 +60,8 @@ import { createPursuitOverlay } from './hud/pursuit-hud.ts';
 import { createRainlineHud } from './hud/rainline-hud.ts';
 import { createStreakCallout, killConfirmBadge } from './hud/streak-callout.ts';
 import { createControls } from './input.ts';
+import { localAssets } from './local-assets.ts';
+import { mountResidentChat } from './resident-chat.ts';
 import { createLivingCitySession } from './living-city-session.ts';
 import { wireMakerCredit } from './maker-credit.ts';
 import { createMultiplayerPvp } from './multiplayer-pvp.ts';
@@ -102,6 +107,7 @@ async function boot(): Promise<void> {
   const bootVehicle = resolveInitialBootVehicle();
   preloadSkyPanorama();
   preloadBootVehicles(bootVehicle.id);
+  void localAssets();
   const venueModule = import('./world/open-world/venue-async.ts');
   const pause = createSliceYielder(undefined, yieldBootTask);
   const canvas = element('#game', HTMLCanvasElement);
@@ -150,7 +156,7 @@ async function boot(): Promise<void> {
   if (parkedFleet) stage.scene.add(parkedFleet.group);
   const vehicleProbe = new VehicleProbe(stage.renderer, stage.scene, venue.group, venue.sky.dome, new THREE.PMREMGenerator(stage.renderer));
   progress.setTarget(BOOT_MILESTONES.physics, 'Starting traffic', 'Setting up driving physics');
-  await progress.yieldFrame();
+  await pause();
   const sim = createCoastlineSim({ seed: 4242, traffic: openWorld.activity.cars, malibu: openWorld.world, initialMode: 'freeroam', startInCar: true });
   if (bootVehicle.id !== 'coupe') sim.setVehicleClass(1, bootVehicle.id);
   const initialVeh = sim.vehicles[0];
@@ -188,6 +194,7 @@ async function boot(): Promise<void> {
     onHeartbeat: (intensity) => combatSfx.playHeartbeat(intensity),
     onHealComplete: () => combatSfx.playHealComplete(),
   }, stage.camera);
+  await pause();
   const combatIndicators = createCombatIndicators(hudRoot);
   const pursuitOverlay = createPursuitOverlay(stage.scene, hudRoot);
   const lobbyBoard = createLobbyBoard(hudRoot);
@@ -313,6 +320,7 @@ async function boot(): Promise<void> {
       }
     });
   };
+  await pause();
   const garageSession = createGarageSession(openWorld.world, hudRoot, {
     toast: (text, tone) => hud.toast(text, tone),
     onStartSound: () => audio.play('ui-start', MIX.uiStart),
@@ -405,7 +413,9 @@ async function boot(): Promise<void> {
       phoneOpen: phone.open,
     });
   };
+  let composingMessage = (): boolean => false;
   installRuntimeKeys({
+    composingMessage: () => composingMessage(),
     win: window, canvas, sim, controls, hud, audio, cameraRig, stage, garageSession, lobbyBoard, freeroamActivity, activeVehicle, phone,
     tuneRadio, skipRadio, syncAudioSetting, throwables: throwCtrl, canManualRespawn: () => deathRecap.canManualRespawn,
     getBuildKind: () => state.buildKind, setBuildKind: (next) => { state.buildKind = next; },
@@ -414,6 +424,7 @@ async function boot(): Promise<void> {
 
   await pause();
   rigPool.getOrCreate(1);
+  await pause();
   const initialAtmo = primeSceneForCompile(stage, openWorld, atmosphere, hud.menu.settings, carVisual, sim, fx);
   awaitPeople(fetchModelEarly(PEOPLE_MODEL));
   progress.setTarget(BOOT_MILESTONES.graphics, 'Preparing graphics', 'Lighting the streets');
@@ -425,6 +436,7 @@ async function boot(): Promise<void> {
   const samples = new THREE.Group();
   samples.visible = false;
   const releaseSamples = addEncounterSamples(samples, rigPool.assets);
+  let citizens: CitizenSim;
   try {
     addCharacterSamples(samples, rigPool.assets, resources);
     stage.scene.add(samples);
@@ -432,10 +444,17 @@ async function boot(): Promise<void> {
       const range = BOOT_MILESTONES.reflections - BOOT_MILESTONES.graphics;
       progress.setTarget(BOOT_MILESTONES.graphics + fraction * range, 'Preparing graphics', detail);
     });
-    const physics = createRapierPhysicsInSlices(RAPIER, openWorld.world, createSliceYielder(undefined, yieldBootTask));
-    const [ready, compiled] = await Promise.allSettled([physics, graphics]);
+    const yieldSetup = createSliceYielder(undefined, yieldBootTask);
+    const physics = createRapierPhysicsInSlices(RAPIER, openWorld.world, yieldSetup);
+    const population = buildCitizenWorldInSlices(openWorld.world, yieldSetup);
+    const [ready, compiled, routes] = await Promise.allSettled([physics, graphics, population]);
     if (compiled.status === 'rejected') console.error(compiled.reason);
     if (ready.status === 'rejected') throw ready.reason;
+    if (routes.status === 'rejected') {
+      ready.value.dispose();
+      throw routes.reason;
+    }
+    citizens = createCitizenSimFromRegistry(routes.value, townCrossings(openWorld.world));
     sim.world.phys = ready.value;
   } finally {
     samples.removeFromParent();
@@ -490,7 +509,8 @@ async function boot(): Promise<void> {
   });
   const worldSync = createWorldSync(sim.world.malibu, net);
   const livingCity = createLivingCitySession({
-    openWorld, stage, hudRoot, atmosphere, net, audio, sim, lab,
+    openWorld, stage, hudRoot, atmosphere, net, audio, sim, lab, citizens,
+    dispatchEvents: processEvents,
     drivenVehicleId: () => {
       const mode = sim.primaryHuman().player.mode;
       return mode.kind === 'driving' ? mode.vehicleId : null;
@@ -498,6 +518,11 @@ async function boot(): Promise<void> {
     onServerDoor: (door) => { worldSync.applyServerProp({ c: 'door', i: door.id, open: door.open, revision: door.revision }, false); },
   });
   window.addEventListener('pagehide', () => livingCity.dispose(), { once: true });
+  const chat = mountResidentChat(hudRoot, sim, livingCity.activity, garageSession,
+    () => hud.menu.isOpen || phone.open || lobbyBoard.open || garageSession.mapOpen || garageSession.inGarage || state.buildKind !== null,
+    () => hud.audio);
+  composingMessage = () => chat.composingMessage;
+  hud.onAudio(({ muted, volume }) => { if (muted || !volume) chat.stopReply(); });
   const eventSink = {
     sim, fx, rigPool, controls, audio, combatSfx, reloadAudio, hud, onFootHud, damageNumbers, combatIndicators, garageSession, cameraRig, wrecks, throwableFx,
     activity: openWorld.activity, breakFacadeGlass: openWorld.breakFacadeGlass, shatterInteriorGlass: openWorld.shatterInteriorGlass, pvp, getRemotes: () => state.latestRemotes, getListenerAxes, playVaried,

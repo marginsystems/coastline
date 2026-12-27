@@ -1,3 +1,4 @@
+import type { CitizenInteraction } from '../../../sim/world/citizen-interaction.ts';
 import { returnToTraffic, type ContactReturn } from '../../../sim/world/contact-return.ts';
 import type { TrafficPlayback } from '../../../net/contact-playback.ts';
 import {
@@ -41,7 +42,7 @@ const DRIVER_WALK = {
 } as const;
 interface QuarterTurn { readonly ahead: number; readonly aside: number }
 
-export interface RemoteCitizenRender {
+export interface RemoteCitizenRender extends CitizenInteraction {
   handoff?: ContactReturn;
   pendingHit?: number;
   chain?: Set<number>;

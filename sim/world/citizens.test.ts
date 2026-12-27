@@ -2,13 +2,20 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { CITIZEN_ROUTE } from './citizen-route.ts';
 import { createCitizenMemory, recordCitizenInterruption } from './citizen-mood.ts';
-import { buildCitizenWorld, evaluateCitizen, isHomeLotCarParked, isWorkDay, queryNearbyCitizenCandidates, sampleRoutePose } from './citizens.ts';
+import { buildCitizenWorld, buildCitizenWorldInSlices, evaluateCitizen, isHomeLotCarParked, isWorkDay, queryNearbyCitizenCandidates, sampleRoutePose } from './citizens.ts';
 import { MALIBU } from './malibu.ts';
 import { buildWorld, pushOutOfBlocks } from './world.ts';
 
 const world = buildWorld(MALIBU);
 const registry = buildCitizenWorld(world);
 const residents = registry.citizens.slice(0, registry.residents);
+
+test('sliced startup preserves every route, household, stall and transit index', async () => {
+  let batches = 0;
+  const loaded = await buildCitizenWorldInSlices(world, async () => { batches++; });
+  assert.ok(batches > 100);
+  assert.deepEqual(loaded, registry);
+});
 
 test('buildCitizenWorld populates exact 1-to-1 889 Malibu residences with real homes, jobs, parking, and routes', () => {
   assert.equal(registry.residents, world.houseLots.length);

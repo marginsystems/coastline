@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mainFloorLayout } from '../../../sim/world/indoor-spaces.ts';
 import type { HouseMass } from '../../../sim/world/neighborhoods.ts';
 import type { FurnitureBucket, FurniturePut, InteriorTurn } from './interior-put.ts';
 import { bed, bedside, cabinet, chair, floorLamp, fridge, kitchen, PIECE, plant, sofa, table, television } from './furniture-pieces.ts';
@@ -104,11 +105,9 @@ export function furnishMainFloor(
 ): void {
   const wt = RESIDENCE_INTERIOR.wall;
   const floorY = RESIDENCE_INTERIOR.floorY;
-  const uMid = (main.u0 + main.u1) * 0.5;
-  const wMid = (main.back + main.front) * 0.5;
+  const { uMid, wMid, sofaU, sofaW, tvW, dinU, dinW, backW } = mainFloorLayout(main);
   const spanU = main.u1 - main.u0;
   const spanW = main.front - main.back;
-  const backW = main.back + wt;
   const artCol = KIT.artPalette[pick % KIT.artPalette.length] ?? KIT.artPalette[0];
 
   const cabinets = PIECE.kitchens[pick % PIECE.kitchens.length] ?? PIECE.kitchens[0];
@@ -117,20 +116,15 @@ export function furnishMainFloor(
     kitchen(put, { u: uMid, w: backW + 0.42, floor: floorY, facing: 1 }, 2.8, cabinets, true);
     fridge(put, { u: uMid + 1.95, w: backW + 0.48, floor: floorY, facing: 1 }, 0.82, 0.78, 1.9);
 
-    const sofaU = uMid - 1.45;
-    const sofaW = wMid + 1.35;
     put('fabric', sofaU, floorY + 0.038, sofaW - 0.55, 2.9, 0.026, 2.1, rugColor);
     sofa(put, { u: sofaU, w: sofaW, floor: floorY, facing: -1 }, 2.25, 0.84, sofaColor, rugColor);
     table(put, { u: sofaU, w: sofaW - 0.95, floor: floorY, facing: 1 }, 1.15, 0.62, 0.41, KIT.woodLight);
 
-    const tvW = sofaW - 2.35;
     if (tvW > backW + 1.4) television(put, { u: sofaU, w: tvW, floor: floorY, facing: 1 }, 1.32, 1.65, KIT.woodMid);
 
     floorLamp(put, { u: sofaU + 1.45, w: sofaW + 0.15, floor: floorY, facing: 1 });
 
     if (spanU > 9.5) {
-      const dinU = main.u1 - wt - 1.85;
-      const dinW = wMid - 0.4;
       table(put, { u: dinU, w: dinW, floor: floorY, facing: 1 }, 1.65, 0.95, 0.77, KIT.woodMid);
       for (const facing of [-1, 1] as const) {
         for (const cu of [-0.45, 0.45]) chair(put, { u: dinU + cu, w: dinW - facing * 0.72, floor: floorY, facing }, KIT.woodDark, sofaColor);

@@ -74,6 +74,17 @@ function joinIslands(anchors: ReadonlyMap<Road, Anchor[]>, nodes: RoadGraph['nod
   return new Set(islands.map(([road]) => road));
 }
 
+const roadGraphs = new WeakMap<World, RoadGraph>();
+
+export function roadGraphFor(world: World): RoadGraph {
+  let graph = roadGraphs.get(world);
+  if (!graph) {
+    graph = buildGraph(world);
+    roadGraphs.set(world, graph);
+  }
+  return graph;
+}
+
 export function buildGraph(world: World): RoadGraph {
   const counts = new Map<string, number>();
   for (const layout of world.map.roads) {

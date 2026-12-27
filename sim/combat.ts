@@ -244,6 +244,7 @@ export function fireActorWeapon(
   cameraAim?: CameraAimParams,
   builds: BuildState | null = null,
   extraShotClip: ((origin: Vec3, dir: Vec3, maxDist: number) => number | null) | null = null,
+  fatalDirectHit?: (target: CombatTarget) => boolean,
 ): boolean {
   const slot = activeWeapon(shooter.inv);
   if (!slot || shooter.inv.cooldown > 0 || shooter.inv.reloading > 0 || slot.mag <= 0) return false;
@@ -383,7 +384,11 @@ export function fireActorWeapon(
     });
 
     if (hitTarget) {
-      const dmg = weaponDamageAt(slot.id, slot.rarity, bestDist, hitTarget.zone);
+      const baseDamage = weaponDamageAt(slot.id, slot.rarity, bestDist, hitTarget.zone);
+      const victim = hitTarget.target.player;
+      const dmg = fatalDirectHit?.(hitTarget.target)
+        ? Math.max(baseDamage, Math.ceil(victim.hp) + Math.ceil(victim.shield))
+        : baseDamage;
       const res = applyCombatDamage(
         shooter.id,
         shooter.name,

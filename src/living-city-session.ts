@@ -1,3 +1,9 @@
+import { createLocalHistory } from './local-history.ts';
+import type { CoastlineSim } from '../sim/game.ts';
+import type { WeaponId } from '../sim/weapons.ts';
+import { propLayout } from '../sim/world/prop-sync.ts';
+import type { SimEvent } from '../sim/combat.ts';
+import { reportCrime } from '../sim/world/police.ts';
 import { contactSender } from '../net/contact-frame.ts';
 import { resumeCity } from '../net/city-seed.ts';
 import { cityRows, createCitySender } from '../net/city-owner.ts';
@@ -17,7 +23,7 @@ import type { CitizenVehicleBridge } from '../sim/citizen-contacts.ts';
 import type { Vec3 } from '../sim/vec.ts';
 import { townUser } from '../sim/world/road-users.ts';
 import { receiveAmbulances } from '../sim/world/emergency-traffic.ts';
-import type { CitizenObstacle } from '../sim/world/citizen-sim.ts';
+import { CITIZEN_SIM, type CitizenObstacle } from '../sim/world/citizen-sim.ts';
 import { WORLD_CLOCK, type WorldTime } from '../sim/world/world-clock.ts';
 import type { OfferExhaust } from './fx/near-exhaust.ts';
 import { createClockHud } from './hud/clock-hud.ts';
@@ -30,6 +36,8 @@ import type { CitizenIdentity } from './world/open-world/citizen-offers.ts';
 import type { CoastalVisitor } from './world/open-world/coastal-people.ts';
 import type { FootHitCandidate, TrafficFootHit } from './world/open-world/town-activity.ts';
 import type { OpenWorldVenue } from './world/open-world/venue.ts';
+
+const HOUSE = { warningHold: 2.45, knockSpeed: 3.65, lift: 0.9, damage: 9 } as const;
 
 const DRIVER_LINES = [
   ["driver-0", "What's the hold up up there?", 2.8],
@@ -61,6 +69,7 @@ export interface LivingCityAudio {
 
 export interface LivingCityDeps {
   readonly lab?: DrivingLab;
+  readonly citizens?: CitizenActivity['sim'];
   readonly drivenVehicleId?: () => number | null;
   readonly openWorld: OpenWorldVenue;
   readonly stage: Stage;
@@ -68,7 +77,9 @@ export interface LivingCityDeps {
   readonly atmosphere: AtmosphereController;
   readonly net: NetSession;
   readonly audio: LivingCityAudio;
-  readonly sim?: { readonly police?: import('../sim/world/police.ts').Police; readonly street?: import('../sim/game.ts').CoastlineSim['street']; readonly citizenBridge: CitizenVehicleBridge; readonly vehicles?: readonly Vehicle[] };
+  readonly sim?: Partial<Pick<CoastlineSim, 'police' | 'street' | 'primaryHuman' | 'applyExternalDamage' | 'mode' | 'bots' | 'fallenLocals'>> &
+    { readonly citizenBridge: CitizenVehicleBridge; readonly vehicles?: readonly Vehicle[] };
+  readonly dispatchEvents?: (events: SimEvent[]) => void;
   readonly onServerDoor?: (door: OwaCitizenDoorUpdate) => void;
 }
 
@@ -89,6 +100,7 @@ export interface LivingCityFrame {
   readonly isDriving: boolean;
   readonly rain?: number;
   readonly talking?: boolean;
+  readonly aiming?: boolean;
   readonly remotes: readonly RemoteActorView[];
   readonly rightX: number;
   readonly rightZ: number;
@@ -112,7 +124,8 @@ export interface LivingCitySession {
     readonly damage: number;
     readonly parked: boolean;
   } | null;
-  handlePlayerWalkerShot(origin: Vec3, dir: Vec3, maxDist: number, damage: number): {
+  handlePlayerWalkerShot(origin: Vec3, dir: Vec3, maxDist: number, damage: number, weapon?: WeaponId): {
+    readonly relayed?: boolean;
     readonly citizenId: number;
     readonly x: number;
     readonly y: number;
@@ -152,7 +165,9 @@ export function computeHornSpatial(
 
 export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession {
   const { openWorld, stage, hudRoot, atmosphere, net, audio, sim, onServerDoor } = deps;
-  const activity = buildCitizenActivity(openWorld.world, (object) => stage.compile(object));
+  const saveLocals = !deps.lab && sim?.mode === 'freeroam' && sim.bots && sim.fallenLocals
+    ? createLocalHistory(sim.bots, sim.fallenLocals) : undefined;
+  const activity = buildCitizenActivity(openWorld.world, (object) => stage.compile(object), !deps.lab, deps.citizens);
   activity.sim.lab = deps.lab;
   const drawLab = deps.lab && createLabHud(hudRoot, deps.lab, stage.camera);
   stage.scene.add(activity.group);
@@ -169,6 +184,32 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
 
   const speech = createSpeechChannel(createSpeechCaption(hudRoot));
   const voices = createCitizenVoices(audio, speech, (speaker) => activity.spoke(speaker.id));
+  function visitHome(frame: LivingCityFrame) {
+    if (!sim?.primaryHuman || sim.mode !== 'freeroam' || deps.lab || frame.dt <= 0) return;
+    const { player, id, inv } = sim.primaryHuman();
+    const onFoot = player.alive && player.mode.kind === 'on-foot' && !frame.isDriving;
+    const response = activity.visitHome(onFoot ? {
+      x: player.x, y: player.y, z: player.z,
+      aiming: !!frame.aiming || inv.cooldown > 0,
+      vulnerable: !player.ragdoll && player.recovery <= 0 && !player.mantle,
+    } : null, frame.dt);
+    if (!response) return;
+    if (response.line) {
+      speech.take(HOUSE.warningHold);
+      speech.caption(response.name, response.line, HOUSE.warningHold);
+    }
+    if (response.callPolice && sim.police) {
+      const event = reportCrime(sim.police, 'trespass', true);
+      if (event?.kind === 'wanted') deps.dispatchEvents?.([{ kind: 'wanted', level: event.level }]);
+    }
+    if (response.shove && sim.applyExternalDamage) {
+      const dx = player.x - response.x, dz = player.z - response.z;
+      const speed = HOUSE.knockSpeed / Math.max(0.05, Math.hypot(dx, dz));
+      const result = sim.applyExternalDamage(id, response.name, 'Shove', HOUSE.damage, response.x, response.z,
+        { vx: dx * speed, vy: HOUSE.lift, vz: dz * speed });
+      deps.dispatchEvents?.(result.events);
+    }
+  }
   const speakers = () => activity.speakersNear(latestFocusX, latestFocusZ, LIVING_CITY_AUDIO.speakerReach);
   let nextHorn = 0;
   let nextVoice = 0;
@@ -268,8 +309,18 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
     };
   }
 
+  let sharedDeaths = false;
+  net.onResident?.((decision) => {
+    if (sharedDeaths && net.state === 'online') activity.reconcileResident(decision);
+  });
   net.onWorld((baseline) => {
     if (deps.lab) return;
+    sharedDeaths = !!baseline.deaths && baseline.layout === propLayout(openWorld.world);
+    activity.setOnline(false);
+    if (sharedDeaths) {
+      activity.setOnline(true);
+      for (const death of baseline.deaths ?? []) activity.reconcileResident(death);
+    }
     if (baseline.clock) atmosphere.setClockAnchor(baseline.clock);
   });
   const checkpoint = createCitySender();
@@ -279,7 +330,7 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
     if (packet.lease) {
       owned = true;
       releasing = false;
-      activity.setOnline(false);
+      activity.setOnline(false, true);
       if (packet.seed) resumeCity(activity.sim, openWorld.world, openWorld.activity.cars, sim?.police, packet.seed,
         packet.minute, row => sim?.street?.resumeParking(row), impacts.pending(packet.contactAck ?? 0, performance.now()));
       syncBridgeColliders();
@@ -306,8 +357,8 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
   });
   net.onEvent((_fromId, _fromName, evt) => {
     if (deps.lab) return;
-    if (evt.k === 'cit' && (evt.ivx || evt.ivz || evt.iyr)) {
-      activity.applyRemoteImpulse(evt.id, evt.ivx ?? 0, evt.ivz ?? 0, evt.iyr ?? 0);
+    if (net.state === 'online' && evt.k === 'cit' && (evt.ivx || evt.ivz || evt.iyr)) {
+      activity.applyRemoteImpulse(evt.id, evt.ivx ?? 0, evt.ivz ?? 0, evt.iyr ?? 0, !sharedDeaths && evt.fatal === 1, evt.dmg > 0);
     }
   });
 
@@ -318,6 +369,7 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
   return {
     activity,
     stepAndDraw(frame) {
+      saveLocals?.();
       latestElapsed = frame.elapsed;
       speech.step(latestElapsed);
       latestTotalMinutes = frame.worldTime.totalMinutes;
@@ -327,7 +379,8 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
       latestRightZ = frame.rightZ;
       hasListenerPose = true;
       const isOnline = net.state === 'online' && !net.lease;
-      if (!isOnline) activity.setOnline(false);
+      if (net.state !== 'online') sharedDeaths = false;
+      if (!isOnline) activity.setOnline(false, net.state === 'online' && !deps.lab);
       activity.setDaylight(frame.daylight);
 
       obstacles.length = 0;
@@ -363,6 +416,7 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
         obstacles,
         WORLD_CLOCK.defaultScale, frame.trafficView,
       );
+      visitHome(frame);
       syncBridgeColliders();
 
       if (net.lease && !deps.lab) checkpoint(performance.now(), net.lease,
@@ -381,7 +435,7 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
 
       if (sim?.vehicles) {
         for (const v of sim.vehicles) {
-          if (v.car.speed < 2.2) continue;
+          if (v.car.speed < 2.2 || (sharedDeaths && v.driverId !== 1)) continue;
           if ((v.car.x - frame.focusX) ** 2 + (v.car.z - frame.focusZ) ** 2 > 140 * 140) continue;
           const walkerHit = activity.bumpWalkers(
             v.car.x, v.car.z, v.car.vx, v.car.vz, v.car.yaw, v.car.speed, frame.worldTime.totalMinutes,
@@ -389,10 +443,12 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
           if (!walkerHit) continue;
           audio.play('impact', Math.min(0.42, 0.18 + v.car.speed * 0.015));
           voices.react('struck', v.car.x, v.car.z, speakers());
-          if (isOnline && walkerHit.citizenId >= 0) {
-            net.sendEvent({
+          if ((isOnline || (net.lease && (sharedDeaths || walkerHit.fatal))) && walkerHit.citizenId >= 0) {
+            const sent = net.sendEvent({
               k: 'cit',
               id: walkerHit.citizenId,
+              fatal: walkerHit.fatal,
+              pedestrian: sharedDeaths ? 1 : undefined,
               d: walkerHit.delayMinutes,
               st: walkerHit.stressHit,
               ag: walkerHit.aggressionHit,
@@ -401,10 +457,11 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
               ivz: walkerHit.ivz,
               iyr: walkerHit.iyr,
             });
+            if (!sent && sharedDeaths && walkerHit.fatal) activity.reconcileResident({ id: walkerHit.citizenId, status: 'alive', vx: 0, vz: 0 });
           }
         }
       }
-      if (isOnline) {
+      if (isOnline && !sharedDeaths) {
         for (const remote of frame.remotes) {
           if (!remote.driving || remote.speed < 2.2) continue;
           if ((remote.player.x - frame.focusX) ** 2 + (remote.player.z - frame.focusZ) ** 2 > 140 * 140) continue;
@@ -466,18 +523,29 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
       }
       return { x: hit.x, y: hit.y, z: hit.z, distance: hit.distance, destroyed: hit.destroyed, damage, parked: hit.parked };
     },
-    handlePlayerWalkerShot(origin, dir, maxDist, damage) {
-      const vehDist = activity.nearestCitizenVehicleDistance(origin, dir, maxDist);
-      const hit = activity.shootCitizenWalker(origin, dir, vehDist ?? maxDist, damage, latestTotalMinutes);
+    handlePlayerWalkerShot(origin, dir, maxDist, damage, weapon) {
+      const hit = activity.shootCitizenWalker(origin, dir, maxDist, damage, latestTotalMinutes, true);
       if (!hit) return null;
-      if (net.state === 'online' && !net.lease && hit.citizenId >= 0) {
+      if (sharedDeaths && net.state === 'online' && hit.killed && weapon) {
+        const sent = net.sendEvent({
+          k: 'shot', w: weapon, resident: hit.citizenId, imp: 'a', hs: hit.headshot ? 1 : 0,
+          ox: origin.x, oy: origin.y, oz: origin.z, tx: hit.x, ty: hit.y, tz: hit.z,
+        });
+        if (!sent) {
+          activity.reconcileResident({ id: hit.citizenId, status: 'alive', vx: 0, vz: 0 });
+          return { ...hit, relayed: false, killed: false, damage: 0, headshot: false };
+        }
+        return { ...hit, relayed: true };
+      }
+      if (net.state === 'online' && (!net.lease || hit.killed) && hit.citizenId >= 0) {
         net.sendEvent({
           k: 'cit',
           id: hit.citizenId,
+          fatal: hit.killed ? 1 : undefined,
           d: hit.killed ? 90 : 35,
           st: 35,
           ag: 40,
-          dmg: 0,
+          dmg: hit.seated ? CITIZEN_SIM.vehicleMaxHp : 0,
           ivx: hit.ivx,
           ivz: hit.ivz,
           iyr: hit.iyr,
@@ -506,6 +574,7 @@ export function createLivingCitySession(deps: LivingCityDeps): LivingCitySession
       }
       openWorld.setParkedCarFilter?.(null);
       stage.scene.remove(activity.group);
+      saveLocals?.();
       activity.dispose();
       speech.dispose();
       clockHud.dispose();

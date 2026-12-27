@@ -44,6 +44,9 @@ test('dogs draw as one mesh each with one mesh for every leash, and pooled rigs 
   assert.equal(view.group.children.length, before);
   frame([dog(1, 'lab')], DOG_VIEW.leashReach + 1);
   assert.equal(leash.visible, false);
+  frame([{ ...dog(1, 'lab'), home: true }]);
+  assert.equal(shown(view.group).length, 1);
+  assert.equal(leash.visible, false);
   frame([dog(1, 'lab')], DOG_VIEW.reach + 1);
   assert.equal(shown(view.group).length, 0);
   view.dispose();

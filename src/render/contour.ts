@@ -9,11 +9,26 @@ const SUPPORT = {
   minZ: Math.min(...RELIEF_HILLS.map((hill) => hill.z - hill.rz)),
   maxZ: Math.max(...RELIEF_HILLS.map((hill) => hill.z + hill.rz)),
   shortSquared: CONTOUR.shortest ** 2 * (1 - 8 * Number.EPSILON),
+  longSquared: CONTOUR.longest ** 2 * (1 - 8 * Number.EPSILON),
+  normalizedCurvature: 6,
+  chordErrorFactor: 1 / 8,
+  roundingMargin: 1e-9,
 } as const;
 
 const done = new WeakSet<THREE.BufferGeometry>();
 
 type Corner = readonly [number, number, number];
+
+function chordErrorBounds({ min, max }: THREE.Box3) {
+  let x = 0, z = 0;
+  for (const hill of RELIEF_HILLS) {
+    if (hill.x + hill.rx < min.x || hill.x - hill.rx > max.x || hill.z + hill.rz < min.z || hill.z - hill.rz > max.z) continue;
+    const error = Math.abs(hill.height) * SUPPORT.normalizedCurvature * SUPPORT.chordErrorFactor;
+    x += error / (hill.rx * hill.rx);
+    z += error / (hill.rz * hill.rz);
+  }
+  return { x, z };
+}
 
 function bows(ax: number, az: number, bx: number, bz: number, from: number, to: number, tolerance: number): boolean {
   const reach = Math.hypot(bx - ax, bz - az);
@@ -58,12 +73,17 @@ export function contourGeometry(geometry: THREE.BufferGeometry, place: THREE.Mat
   if (Object.values(geometry.attributes).some((attribute) => !(attribute instanceof THREE.BufferAttribute))) return null;
   const xs: number[] = [], zs: number[] = [];
   const point = new THREE.Vector3();
+  const bounds = new THREE.Box3();
   for (let i = 0; i < position.count; i++) {
     point.fromBufferAttribute(position, i);
     if (place) point.applyMatrix4(place);
+    bounds.expandByPoint(point);
     xs.push(point.x);
     zs.push(point.z);
   }
+  const error = chordErrorBounds(bounds);
+  const budget = tolerance - SUPPORT.roundingMargin;
+  if (error.x === 0 && error.z === 0 && budget > 0) return null;
   const index = geometry.getIndex();
   const total = index ? index.count : position.count;
   const at = (i: number): number => index ? index.getX(i) : i;
@@ -75,7 +95,8 @@ export function contourGeometry(geometry: THREE.BufferGeometry, place: THREE.Mat
   const halfway = (a: number, b: number): number => {
     const ax = xs[a] ?? 0, az = zs[a] ?? 0, bx = xs[b] ?? 0, bz = zs[b] ?? 0;
     const dx = bx - ax, dz = bz - az;
-    if (dx * dx + dz * dz < SUPPORT.shortSquared) return -1;
+    const xx = dx * dx, zz = dz * dz, squared = xx + zz;
+    if (squared < SUPPORT.shortSquared || (squared < SUPPORT.longSquared && xx * error.x + zz * error.z < budget)) return -1;
     if ((ax < SUPPORT.minX && bx < SUPPORT.minX) || (ax > SUPPORT.maxX && bx > SUPPORT.maxX)
       || (az < SUPPORT.minZ && bz < SUPPORT.minZ) || (az > SUPPORT.maxZ && bz > SUPPORT.maxZ)) return -1;
     const key = Math.min(a, b) * 2 ** 26 + Math.max(a, b);
