@@ -338,12 +338,17 @@ export function pushPlayerClear(p: PlayerState, world: World, bottom: number, he
 export function liftPlayerClear(p: PlayerState, world: World, probeLift: number, height: number): void {
   const still = world.blockedAt(p.x, p.y + probeLift, p.z, height);
   if (!still) return;
-  const top = still.maxY + MOVE.liftStep;
-  if (world.blockedAt(p.x, top, p.z, p.height)) return;
-  let y = p.y + MOVE.liftStep;
-  while (y < top && world.blockedAt(p.x, y + probeLift, p.z, height)) y += MOVE.liftStep;
-  p.y = Math.min(y, top);
+  stepOutOfOverlap(p, world, still.maxY);
+}
+
+function stepOutOfOverlap(p: PlayerState, world: World, top: number): boolean {
+  const ceiling = p.y + MOVE.stepHeight;
+  let y = Math.min(top + MOVE.clearance, ceiling);
+  if (world.blockedAt(p.x, y, p.z, p.height)) return false;
+  while (y - MOVE.liftStep > p.y && !world.blockedAt(p.x, y - MOVE.liftStep, p.z, p.height)) y -= MOVE.liftStep;
+  p.y = y;
   p.vy = Math.max(0, p.vy);
+  return true;
 }
 
 function depenetratePlayer(p: PlayerState, world: World): void {
@@ -351,10 +356,7 @@ function depenetratePlayer(p: PlayerState, world: World): void {
   const probeHeight = Math.max(0.2, p.height - 0.12);
   const overlap = world.blockedAt(p.x, probeBottom, p.z, probeHeight);
   if (!overlap) return;
-  if (overlap.maxY - p.y <= MOVE.stepHeight && !world.blockedAt(p.x, overlap.maxY + 0.05, p.z, p.height)) {
-    p.y = overlap.maxY + 0.02;
-    return;
-  }
+  if (stepOutOfOverlap(p, world, overlap.maxY)) return;
   pushPlayerClear(p, world, p.y + 0.08, probeHeight);
   liftPlayerClear(p, world, 0.08, probeHeight);
 }

@@ -207,7 +207,10 @@ function cottage(draft: Draft, part: Part, door: number): void {
   draft.pane(main, 'front', at(main, -1.65), 1.65, 0.8, 1.2, trim, [2, 3]);
   vent(draft, garage, 'front', 3.15, trim);
   garageSides(draft, garage, trim, GARAGE_GLASS.cottage);
-  draft.plate(main, 'front', at(main, -2), at(main, 1.9), 0.55, 0.8, 0, 0.1, trim);
+  const opening = doorCut(main, door);
+  const jamb = 0.13;
+  draft.plate(main, 'front', at(main, -2), opening.h0 - jamb, 0.55, 0.8, 0, 0.1, trim);
+  draft.plate(main, 'front', opening.h1 + jamb, at(main, 1.9), 0.55, 0.8, 0, 0.1, trim);
 }
 
 function spanish(draft: Draft, part: Part, door: number): void {

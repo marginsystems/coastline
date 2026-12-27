@@ -18,6 +18,7 @@ import { addCharacterSamples, addEncounterSamples } from './boot-samples.ts';
 import { createWindshieldBurst } from './fx/windshield.ts';
 import { rankInfoForRep } from '../sim/career-rep.ts';
 import { createCoastlineSim } from '../sim/game.ts';
+import { createRapierPhysicsInSlices } from '../sim/physics.ts';
 import { isPlayerVehicleId, vehicleMaxHp, type PlayerVehicleId } from '../sim/vehicle-catalog.ts';
 import { propLayout } from '../sim/world/prop-sync.ts';
 import { pushOutOfBlocks } from '../sim/world/world.ts';
@@ -150,7 +151,7 @@ async function boot(): Promise<void> {
   const vehicleProbe = new VehicleProbe(stage.renderer, stage.scene, venue.group, venue.sky.dome, new THREE.PMREMGenerator(stage.renderer));
   progress.setTarget(BOOT_MILESTONES.physics, 'Starting traffic', 'Setting up driving physics');
   await progress.yieldFrame();
-  const sim = createCoastlineSim({ seed: 4242, RAPIER, traffic: openWorld.activity.cars, malibu: openWorld.world, initialMode: 'freeroam', startInCar: true });
+  const sim = createCoastlineSim({ seed: 4242, traffic: openWorld.activity.cars, malibu: openWorld.world, initialMode: 'freeroam', startInCar: true });
   if (bootVehicle.id !== 'coupe') sim.setVehicleClass(1, bootVehicle.id);
   const initialVeh = sim.vehicles[0];
   if (lab && initialVeh) {
@@ -178,6 +179,7 @@ async function boot(): Promise<void> {
   };
   loadDeferredPoliceFleet(stage, (fleet) => { state.copFleet = fleet; });
 
+  await pause();
   const hud = createRainlineHud(hudRoot);
   const audio = createAudio();
   const driveAudio = createDriveAudioCoordinator(audio);
@@ -251,6 +253,7 @@ async function boot(): Promise<void> {
     return push.depth;
   });
 
+  await pause();
   stage.applyTier(FULL_QUALITY);
   venue.sky.setShadowMapSize(FULL_QUALITY.shadowMapSize);
   vehicleProbe.setInterval(FULL_QUALITY.vehicleReflectionInterval);
@@ -409,6 +412,7 @@ async function boot(): Promise<void> {
     getBuildRotSteps: () => state.buildRotSteps, setBuildRotSteps: (next) => { state.buildRotSteps = next; },
   });
 
+  await pause();
   rigPool.getOrCreate(1);
   const initialAtmo = primeSceneForCompile(stage, openWorld, atmosphere, hud.menu.settings, carVisual, sim, fx);
   awaitPeople(fetchModelEarly(PEOPLE_MODEL));
@@ -424,10 +428,15 @@ async function boot(): Promise<void> {
   try {
     addCharacterSamples(samples, rigPool.assets, resources);
     stage.scene.add(samples);
-    await stage.compileInSlices(stage.scene, progress.yieldFrame, (fraction, detail) => {
+    const graphics = stage.compileInSlices(stage.scene, progress.yieldFrame, (fraction, detail) => {
       const range = BOOT_MILESTONES.reflections - BOOT_MILESTONES.graphics;
       progress.setTarget(BOOT_MILESTONES.graphics + fraction * range, 'Preparing graphics', detail);
-    }).catch((error: unknown) => console.error(error));
+    });
+    const physics = createRapierPhysicsInSlices(RAPIER, openWorld.world, createSliceYielder(undefined, yieldBootTask));
+    const [ready, compiled] = await Promise.allSettled([physics, graphics]);
+    if (compiled.status === 'rejected') console.error(compiled.reason);
+    if (ready.status === 'rejected') throw ready.reason;
+    sim.world.phys = ready.value;
   } finally {
     samples.removeFromParent();
     releaseSamples();

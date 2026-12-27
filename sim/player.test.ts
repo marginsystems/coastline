@@ -7,6 +7,20 @@ import { BTN } from './input.ts';
 import { createPlayerState, launchPlayerRagdoll, MOVE, placePlayerOnFoot, stepPlayerOnFoot, stepPlayerRagdoll } from './player.ts';
 import { createWorld, WORLD_PHYS, type BoxCollider } from './world.ts';
 
+test('overlap correction steps onto a low tread but never climbs a wall to the roof', () => {
+  const world = createWorld();
+  const p = createPlayerState(0, 0, 220);
+  const panel = { minX: -1, maxX: 1, minZ: 219, maxZ: 221, minY: 0, maxY: 4.5 };
+  world.dynamicColliders = [panel];
+  placePlayerOnFoot(p, 0, 0, 220, 0);
+  const step = () => stepPlayerOnFoot(p, { b: BTN.ACTIVE, yaw: 0, pitch: 0 }, world, 1 / 60);
+  step();
+  assert.ok(p.y < MOVE.stepHeight);
+  panel.maxY = 0.27;
+  step();
+  assert.ok(p.y >= panel.maxY && p.y <= MOVE.stepHeight);
+});
+
 test('buffered jump triggers ledge mantle when vy drops into window and clears crouch state', () => {
   const world = createWorld();
   const ledge: BoxCollider = { minX: -2, minY: 0, minZ: 220.4, maxX: 2, maxY: 1.2, maxZ: 222.2 };

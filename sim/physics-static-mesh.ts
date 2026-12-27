@@ -35,6 +35,7 @@ export interface StaticMeshBatch {
   addRamp(x: number, z: number, yaw: number, width: number, length: number, height: number, baseY?: number): void;
   addTrimesh(cx: number, cz: number, vertices: Float32Array, indices: Uint32Array): void;
   build(RAPIER: typeof RapierModule, world: RapierWorld, collisionGroups: number): number;
+  buildChunks(RAPIER: typeof RapierModule, world: RapierWorld, collisionGroups: number): Generator<void, number>;
 }
 
 export function createStaticMeshBatch(): StaticMeshBatch {
@@ -175,6 +176,12 @@ export function createStaticMeshBatch(): StaticMeshBatch {
       for (let i = 0; i < indices.length; i++) chunk.idx.push(base + (indices[i] ?? 0));
     },
     build(RAPIER, world, collisionGroups) {
+      const steps = this.buildChunks(RAPIER, world, collisionGroups);
+      let step = steps.next();
+      while (!step.done) step = steps.next();
+      return step.value;
+    },
+    *buildChunks(RAPIER, world, collisionGroups) {
       let count = 0;
       for (const chunk of chunks.values()) {
         if (chunk.idx.length === 0) continue;
@@ -182,6 +189,7 @@ export function createStaticMeshBatch(): StaticMeshBatch {
         const idx = new Uint32Array(chunk.idx);
         world.createCollider(RAPIER.ColliderDesc.trimesh(verts, idx).setCollisionGroups(collisionGroups));
         count++;
+        yield;
       }
       chunks.clear();
       return count;

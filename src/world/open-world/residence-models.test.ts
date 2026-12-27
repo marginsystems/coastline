@@ -20,6 +20,23 @@ test('each house drawing covers the walls that stop bullets and cars', () => {
   }
 });
 
+test('front trim leaves standing room across every entrance', () => {
+  for (const style of HOUSE_STYLES) for (const mirrored of [false, true]) {
+    const { door } = RESIDENCE_LAYOUTS[style];
+    const x = mirrored ? -door.u : door.u;
+    const passage = new THREE.Box3(
+      new THREE.Vector3(x - 0.425, door.step + 0.02, door.front - 0.16),
+      new THREE.Vector3(x + 0.425, door.step + 1.91, door.front + 1.4),
+    );
+    const position = residenceGeometry(style, mirrored).getAttribute('position');
+    const face = new THREE.Triangle();
+    for (let i = 0; i < position.count; i += 3) {
+      face.setFromAttributeAndIndices(position, i, i + 1, i + 2);
+      assert.ok(!passage.intersectsTriangle(face), style);
+    }
+  }
+});
+
 test('every design has windows, its own silhouette and a modest triangle count', () => {
   const sizes = new Set<number>();
   for (const style of HOUSE_STYLES) {

@@ -28,6 +28,7 @@ import { M } from './dmath.ts';
 import type { Vec3 } from './vec.ts';
 import { blockSolidsFor, roofTrimesh } from './world/building-colliders.ts';
 import { doorSolids, type DoorDef } from './world/doors.ts';
+import { lotLocalToWorld, RESIDENCE_LAYOUTS } from './world/residence-interiors.ts';
 import { interiorRoomFor } from './world/world-doors.ts';
 import { fallenBarrelPose, type BeachBarrel } from './world/beach-barrels.ts';
 import { beachSignBoxes, type BeachSign } from './world/beach-signs.ts';
@@ -100,7 +101,27 @@ export interface Physics {
   dispose(): void;
 }
 
+const SETUP = { batch: 128 } as const;
+
 export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physics {
+  const steps = constructPhysics(RAPIER, malibu);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
+export async function createRapierPhysicsInSlices(RAPIER: Rapier, malibu: MalibuWorld, pause: () => Promise<void>): Promise<Physics> {
+  const steps = constructPhysics(RAPIER, malibu);
+  let step = steps.next();
+  while (!step.done) {
+    await pause();
+    step = steps.next();
+  }
+  return step.value;
+}
+
+function* constructPhysics(RAPIER: Rapier, malibu: MalibuWorld): Generator<void, Physics> {
+  let batchCount = 0;
   const addBox = (minX: number, minY: number, minZ: number, maxX: number, maxY: number, maxZ: number): RapierCollider =>
     addStaticBox(RAPIER, world, minX, minY, minZ, maxX, maxY, maxZ);
   const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
@@ -115,9 +136,11 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
 
   addBox(b.minX - 40, -1.0, b.minZ - 40, b.maxX + 40, -0.03, b.maxZ + 40);
   addMalibuGroundSurfaces(RAPIER, world, malibu, staticWorldMesh, staticPropMesh);
+  yield;
 
   const storefrontPanes = new Map<number, { readonly pane: RapierCollider; readonly storefront: Storefront; enabled: boolean }>();
   for (const block of malibu.blocks) {
+    if (++batchCount % SETUP.batch === 0) yield;
     const sf = malibu.storefronts.get(block);
     const room = interiorRoomFor(malibu, block);
     for (const solid of blockSolidsFor(block, room, malibu.structures)) {
@@ -132,6 +155,12 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
       storefrontPanes.set(paneCol.handle, { pane: paneCol, storefront: sf, enabled });
     }
   }
+  const threshold = RESIDENCE_LAYOUTS.apartments.door;
+  for (const lot of malibu.houseLots) {
+    if (lot.style !== 'apartments') continue;
+    const centre = lotLocalToWorld(lot, threshold.u, threshold.front / 2);
+    staticWorldMesh.addObb(centre.x, threshold.step / 2, centre.z, threshold.width * lot.scale / 2, threshold.step / 2, threshold.front * lot.scale / 2, lot.yaw);
+  }
   const doorStorefronts = new Map<number, Storefront>();
   const storefrontById = new Map<string, Storefront>();
   for (const sf of malibu.storefronts.values()) storefrontById.set(sf.id, sf);
@@ -145,6 +174,7 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
   const doorCollidersById = new Map<number, DoorColliderEntry>();
   const dynamicDoorColliders: DoorColliderEntry[] = [];
   for (const def of malibu.doors.defs) {
+    if (++batchCount % SETUP.batch === 0) yield;
     if (def.kind === 'elevator') continue;
     const initial = doorSolids(def, malibu.doors.states[def.id] ?? { open: 0, targetOpen: false, swingSign: def.swingDir, shattered: false, revision: 0 });
     const count = def.kind === 'sliding' && def.doubleLeaf ? 2 : 1;
@@ -182,6 +212,7 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
   malibu.doors.listeners.add(onDoorChanged);
   const glassColliders = new Map<number, RapierCollider>();
   for (const pane of malibu.interiorGlass.panes) {
+    if (++batchCount % SETUP.batch === 0) yield;
     const s = pane.solid;
     const hy = Math.max(0.03, (s.maxY - s.minY) * 0.5);
     const gc = createStaticCollider(
@@ -198,11 +229,13 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
   };
   malibu.interiorGlass.listeners.add(onGlassChanged);
   for (const solid of malibu.structures.solids) {
+    if (++batchCount % SETUP.batch === 0) yield;
     const hy = Math.max(0.05, (solid.maxY - solid.minY) * 0.5);
     const cy = (solid.minY + solid.maxY) * 0.5;
     staticWorldMesh.addObb(solid.x, cy, solid.z, Math.max(0.05, solid.halfX), hy, Math.max(0.05, solid.halfZ), solid.yaw);
   }
   for (const roof of malibu.structures.roofs) {
+    if (++batchCount % SETUP.batch === 0) yield;
     const mesh = roofTrimesh(roof);
     staticWorldMesh.addTrimesh(roof.x, roof.z, mesh.vertices, mesh.indices);
   }
@@ -226,6 +259,7 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
   const lampColliders = new Map<TownLamp, RapierCollider[]>();
   const lampAngles = new Map<TownLamp, { slideStamp: number | undefined; angle: number }>();
   for (const post of malibu.lampPosts) {
+    if (++batchCount % SETUP.batch === 0) yield;
     const shapes = lampBoxes(post).map(({ centre, rotation, halfX, halfY, halfZ }, i) => {
       const desc = i === 0 ? RAPIER.ColliderDesc.cylinder(halfY, halfX) : RAPIER.ColliderDesc.cuboid(halfX, halfY, halfZ);
       return createPropCollider(desc.setTranslation(centre.x, centre.y, centre.z).setRotation(rotation));
@@ -248,6 +282,7 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
   const signalColliders = new Map<SignalMast, { colliders: RapierCollider[]; seconds: number }>();
   const looseColliders = new Map<Knockable, { colliders: RapierCollider[]; x: number; z: number; grade: number | undefined; yaw: number; tilt: number; fallX: number; fallZ: number; synced: boolean }>();
   for (const obstacle of malibu.scenery.obstacles) {
+    if (++batchCount % SETUP.batch === 0) yield;
     if (obstacle.kind === 'beach-sign') {
       const fall = malibu.signFalls.get(obstacle);
       const colliders = beachSignBoxes(obstacle, fall).map(({ halfX, halfY, halfZ, centre, rotation }) =>
@@ -293,8 +328,8 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
     }
   }
 
-  staticWorldMesh.build(RAPIER, world, COLLISION_MASKS.WORLD);
-  staticPropMesh.build(RAPIER, world, COLLISION_MASKS.WORLD_PROP);
+  yield* staticWorldMesh.buildChunks(RAPIER, world, COLLISION_MASKS.WORLD);
+  yield* staticPropMesh.buildChunks(RAPIER, world, COLLISION_MASKS.WORLD_PROP);
 
   const wallH = 30;
   addBox(b.minX - 4, 0, b.minZ, b.minX, wallH, b.maxZ);
@@ -488,6 +523,7 @@ export function createRapierPhysics(RAPIER: Rapier, malibu: MalibuWorld): Physic
   updateLampColliders();
   updateHydrantColliders();
   updateBarrelColliders();
+  yield;
   stepWorld();
 
   const syncDoorEntry = (entry: DoorColliderEntry): boolean => {
