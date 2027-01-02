@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
 import { SUSPENSION, VEHICLE_SUSPENSION } from '../../../sim/suspension.ts';
+import { receiveBuildingSun } from '../../render/building-sun.ts';
 import { RELIEF_UNIFORM } from '../../render/relief.ts';
 import { TRAFFIC_LAMPS } from '../traffic-lamps.ts';
-import { FLEET_LAMPS, beamStrength, beamTexture, buildFleetLamps, trafficLampsFor, type LampPose } from './fleet-lamps.ts';
+import { FLEET_LAMPS, beamStrength, beamTexture, buildFleetLamps, glowingLens, lampLit, switchGlowPerCar, trafficLampsFor, type LampPose } from './fleet-lamps.ts';
 
 const { beam } = FLEET_LAMPS;
 
@@ -153,4 +154,33 @@ test('the lamps and the light on the road follow the hills', () => {
     const rows = new Set(Array.from(mesh?.geometry.getAttribute('position').array ?? []).filter((_, i) => i % 3 === 2));
     assert.ok((beam.length / (rows.size - 1)) < 1.5, 'bends at least every metre and a half');
   }
+});
+
+test('switched off lamps are dark at their own end and a car without lights still shows that it brakes', () => {
+  const ends = (car: Parameters<typeof lampLit>[0]) => [lampLit(car, 'head'), lampLit(car, 'tail')];
+  const { crush } = FLEET_LAMPS, dented = { nose: crush + 0.01, tail: crush, left: 0, right: 0 };
+  assert.deepEqual(ends({ dim: false }), [true, true]);
+  assert.deepEqual(ends({ dim: false, headlightsOff: true }), [false, true]);
+  assert.deepEqual(ends({ dim: false, lightsOff: true }), [false, false]);
+  assert.deepEqual(ends({ dim: false, lightsOff: true, braking: true }), [false, true]);
+  assert.deepEqual(ends({ dim: true, braking: true }), [false, false]);
+  assert.deepEqual(ends({ dim: false, structure: { debris: {}, crush: dented } }), [false, true]);
+});
+
+test('the glass of a lamp goes dark with the lamp and keeps its own colour', () => {
+  const glow = { emissive: 0xffffff, emissiveIntensity: 2 };
+  const [head, tail, plain, paint] = [
+    new THREE.MeshStandardMaterial({ name: 'Headlight', ...glow }), new THREE.MeshStandardMaterial({ name: 'Taillight', ...glow }),
+    new THREE.MeshStandardMaterial({ name: 'Headlight' }), new THREE.MeshStandardMaterial({ name: 'Paint', ...glow }),
+  ];
+  assert.deepEqual([head, tail, plain, paint].map(glowingLens), ['head', 'tail', null, null]);
+  const untouched = head.customProgramCacheKey();
+  switchGlowPerCar(head);
+  receiveBuildingSun(new THREE.Mesh(new THREE.BoxGeometry(), head));
+  assert.notEqual(head.customProgramCacheKey(), untouched);
+  const shader = { uniforms: {} as Record<string, THREE.IUniform>, vertexShader: THREE.ShaderLib.physical.vertexShader, fragmentShader: THREE.ShaderLib.physical.fragmentShader };
+  Reflect.apply(head.onBeforeCompile, head, [shader, null]);
+  assert.match(shader.fragmentShader, /#include <emissivemap_fragment>\s+#ifdef USE_COLOR\s+totalEmissiveRadiance \*= vColor\.rgb;\s+#endif/);
+  assert.doesNotMatch(shader.fragmentShader, /#include <color_fragment>/);
+  assert.match(shader.fragmentShader, /vBuildingSunWorld/);
 });

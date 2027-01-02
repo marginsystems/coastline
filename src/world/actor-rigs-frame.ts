@@ -21,6 +21,7 @@ import type { ObstacleProbe } from '../character/ragdoll-physics.ts';
 import type { OfferExhaust } from '../fx/near-exhaust.ts';
 import type { RemoteActorView } from '../net-session.ts';
 import { paintById } from './car-model.ts';
+import { leftEmpty } from './open-world/fleet-lamps.ts';
 import type { FleetCar, FleetView } from './open-world/fleet-view.ts';
 
 const RIG_FRAME = {
@@ -69,6 +70,7 @@ export function updateParkedFleet(args: ParkedFleetUpdateArgs): void {
       strobe: false,
       dim: v.hp <= 0,
       charred: v.hp <= 0,
+      lightsOff: leftEmpty(v),
       braking: v.delivery ? v.delivery.brake > 0 : v.car.speed > RIG_FRAME.brakeSpeedFloor && v.driverId === null,
       boosting: v.car.boosting,
       steer: v.car.wheelAngle,

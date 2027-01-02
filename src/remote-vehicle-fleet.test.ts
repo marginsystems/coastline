@@ -6,6 +6,7 @@ import { PLAYER_VEHICLES } from '../sim/vehicle-catalog.ts';
 import { VEHICLES, type VehicleKind } from '../sim/world/vehicle-contact.ts';
 import type { RemoteActorView } from './net-session.ts';
 import { createRemoteVehicleFleet, REMOTE_VEHICLE_FLEET, REMOTE_VEHICLE_MODELS, type LocalParkedVehicle } from './remote-vehicle-fleet.ts';
+import { lampLit } from './world/open-world/fleet-lamps.ts';
 import type { FleetCar, FleetView, FleetViewOptions } from './world/open-world/fleet-view.ts';
 
 function makeDrivingRemote(
@@ -188,4 +189,28 @@ test('the car you step out of is loaded and compiled before it has to be drawn w
   await settle();
   assert.equal(fleet.handles('gt4rs'), true);
   assert.deepEqual(added, [group]);
+});
+
+test('a parked car of any class stands dark, and one with a driver or on its way to you keeps its lights', async () => {
+  const shown: FleetCar[] = [];
+  const fleet = createRemoteVehicleFleet({
+    scene: { add: () => new THREE.Scene() },
+    loadFleet: async () => ({ group: new THREE.Group(), overlays: [], glass: [], update(cars) { shown.push(...cars); }, setDaylight() {}, dispose() {} }),
+  });
+  const camera = new THREE.PerspectiveCamera();
+  const car = (id: number, change: Partial<LocalParkedVehicle>): LocalParkedVehicle => ({
+    id, kind: 'gt', paint: 'red', hp: 350, driverId: null, car: { x: id, z: 0, yaw: 0, speed: 0, boosting: false }, air: { y: 0, pitch: 0 }, ...change,
+  });
+  const cars = [car(1, {}), car(2, { driverId: 7 }), car(3, { delivery: { brake: 0 } })];
+  fleet.update([], 1, camera, undefined, cars, null);
+  await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  shown.length = 0;
+  fleet.update([makeDrivingRemote(4, 'gt', 4, 0)], 2, camera, undefined, cars, null);
+  assert.deepEqual(shown.map((row) => ({ x: row.x, head: lampLit(row, 'head'), tail: lampLit(row, 'tail') })), [
+    { x: 1, head: false, tail: false },
+    { x: 2, head: true, tail: true },
+    { x: 3, head: true, tail: true },
+    { x: 4, head: true, tail: true },
+  ]);
+  fleet.dispose();
 });

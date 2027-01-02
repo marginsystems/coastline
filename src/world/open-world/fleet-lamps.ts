@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Chassis } from '../../../sim/chassis.ts';
 import { smoothstep } from '../../../sim/math.ts';
 import { headlightShare } from '../../render/headlight-daylight.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
@@ -7,6 +8,7 @@ import { groundOffset } from '../ground-layers.ts';
 import { TRAFFIC_LAMPS, type TrafficLamps } from '../traffic-lamps.ts';
 
 type Rgb = readonly [number, number, number];
+export type LampEnd = 'head' | 'tail';
 
 export const FLEET_LAMPS = {
   head: { colour: [2.9, 2.65, 2.2], day: 0.2, glare: 1.2 },
@@ -25,9 +27,20 @@ export const FLEET_LAMPS = {
   dayFade: 1.15,
   unlit: 1e-4,
   guess: { across: 0.68, height: 0.68, inset: 0.12, size: [0.3, 0.16] },
+  crush: 0.36,
+  glass: { Headlight: 'head', Taillight: 'tail', BrakeLens: 'tail', ReverseLight: 'tail', PlateLamp: 'tail' },
 } as const;
 
 const L = FLEET_LAMPS, SIDES = [-1, 1] as const;
+
+export interface LampSwitches {
+  readonly dim: boolean;
+  readonly charred?: boolean;
+  readonly lightsOff?: boolean;
+  readonly headlightsOff?: boolean;
+  readonly braking?: boolean;
+  readonly structure?: Pick<Chassis, 'debris' | 'crush'>;
+}
 
 export interface LampPose {
   readonly x: number;
@@ -46,6 +59,36 @@ export interface FleetLamps {
   place(slot: number, pose: LampPose): void;
   show(count: number, changed: boolean): void;
   setDaylight(day: number): void;
+}
+
+export function leftEmpty(car: { readonly driverId: number | null; readonly delivery?: object }): boolean {
+  return car.driverId === null && !car.delivery;
+}
+
+export function lampLit(car: LampSwitches, end: LampEnd): boolean {
+  if (car.dim || car.charred) return false;
+  if (end === 'head' ? car.lightsOff || car.headlightsOff : car.lightsOff && !car.braking) return false;
+  const { structure } = car, panel = end === 'head' ? 'nose' : 'tail';
+  return !structure || (!structure.debris[panel] && structure.crush[panel] <= L.crush);
+}
+
+export function glowingLens(material: THREE.Material): LampEnd | null {
+  if (!(material instanceof THREE.MeshStandardMaterial) || material.emissiveIntensity === 0 || material.emissive.getHex() === 0) return null;
+  return Object.entries(L.glass).find(([name]) => name === material.name)?.[1] ?? null;
+}
+
+export function switchGlowPerCar(material: THREE.Material): void {
+  const previous = material.onBeforeCompile, key = material.customProgramCacheKey();
+  material.customProgramCacheKey = () => `${key}|lamp-switch`;
+  material.onBeforeCompile = (shader, renderer) => {
+    previous.call(material, shader, renderer);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <color_fragment>', '')
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+#ifdef USE_COLOR
+totalEmissiveRadiance *= vColor.rgb;
+#endif`);
+  };
 }
 
 export function uploadRange(attribute: THREE.BufferAttribute | THREE.InstancedBufferAttribute, count: number): void {

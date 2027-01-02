@@ -7,6 +7,7 @@ import { yieldFrame } from './boot-progress.ts';
 import type { OfferExhaust } from './fx/near-exhaust.ts';
 import type { RemoteActorView } from './net-session.ts';
 import { paintById, type CarVisual } from './world/car-model.ts';
+import { leftEmpty } from './world/open-world/fleet-lamps.ts';
 import { loadFleetView, type FleetCar, type FleetView, type FleetViewOptions } from './world/open-world/fleet-view.ts';
 import { cachedSpecialVehicleFactory, loadSpecialVehicleFactory } from './world/special-vehicles-loader.ts';
 
@@ -259,6 +260,7 @@ export function createRemoteVehicleFleet(deps: RemoteVehicleFleetDeps): RemoteVe
             strobe: false,
             dim: v.hp <= 0,
             charred: v.hp <= 0,
+            lightsOff: leftEmpty(v),
             braking: v.delivery ? v.delivery.brake > 0 : v.car.speed > REMOTE_VEHICLE_FLEET.brakeSpeedFloor && v.driverId === null,
             boosting: v.car.boosting,
             steer: v.car.wheelAngle,
