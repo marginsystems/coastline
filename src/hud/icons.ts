@@ -1,6 +1,6 @@
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
-export type HudIconName = 'nitro' | 'rpm' | 'chassis' | 'slipstream' | 'lap' | 'score' | 'radio' | 'skip' | 'left' | 'right' | 'reverse' | 'pin' | 'garage' | 'siren';
+export type HudIconName = 'nitro' | 'rpm' | 'chassis' | 'slipstream' | 'lap' | 'score' | 'radio' | 'skip' | 'left' | 'right' | 'reverse' | 'pin' | 'garage' | 'siren' | 'reset' | 'camera' | 'phone' | 'exit';
 
 interface SvgShape {
   readonly tag: 'path' | 'circle' | 'rect' | 'line';
@@ -8,6 +8,22 @@ interface SvgShape {
 }
 
 const SHAPES: Record<HudIconName, readonly SvgShape[]> = {
+  reset: [
+    { tag: 'path', attrs: { d: 'M5 12a7.2 7.2 0 1 0 2.4-5.4L4.8 9' } },
+    { tag: 'path', attrs: { d: 'M4.6 4.4V9h4.6' } },
+  ],
+  camera: [
+    { tag: 'path', attrs: { d: 'M4 8.2h3.6L9.2 6h5.6l1.6 2.2H20v10.3H4z' } },
+    { tag: 'circle', attrs: { cx: '12', cy: '13.1', r: '3' } },
+  ],
+  phone: [
+    { tag: 'rect', attrs: { x: '7', y: '3', width: '10', height: '18', rx: '2.2' } },
+    { tag: 'path', attrs: { d: 'M10.8 18h2.4' } },
+  ],
+  exit: [
+    { tag: 'path', attrs: { d: 'M13 4H5.5v16H13' } },
+    { tag: 'path', attrs: { d: 'M10 12h10m-3.6-3.8L20 12l-3.6 3.8' } },
+  ],
   nitro: [
     { tag: 'path', attrs: { d: 'M9 3h6M12 3v3' } },
     { tag: 'path', attrs: { d: 'M9.5 6h5a2.5 2.5 0 0 1 2.5 2.5v9.5a3 3 0 0 1-3 3h-4a3 3 0 0 1-3-3V8.5A2.5 2.5 0 0 1 9.5 6z' } },

@@ -12,6 +12,7 @@ import { chaseViewLabel, type HybridCamera } from './camera/hybrid-camera.ts';
 import type { FreeroamActivity } from './hud/freeroam-activity.ts';
 import type { LobbyBoard } from './hud/lobby-board.ts';
 import type { RainlineHud } from './hud/rainline-hud.ts';
+import { TOUCH } from './hud/touch-text.ts';
 import type { Controls } from './input.ts';
 import type { GarageSession } from './open-world/garage-session.ts';
 import type { Stage } from './render/stage.ts';
@@ -35,10 +36,11 @@ export interface PointerCaptureGate {
   readonly mapOpen: boolean;
   readonly inGarage: boolean;
   readonly phoneOpen: boolean;
+  readonly touch?: boolean;
 }
 
 export function canCaptureGameplayPointer(state: PointerCaptureGate): boolean {
-  if (!state.alive || state.menuOpen || state.mapOpen || state.inGarage || state.phoneOpen) return false;
+  if (state.touch || !state.alive || state.menuOpen || state.mapOpen || state.inGarage || state.phoneOpen) return false;
   return state.modeKind === 'on-foot' || state.modeKind === 'driving' || state.modeKind === 'entering-vehicle' || state.modeKind === 'exiting-vehicle';
 }
 
@@ -130,6 +132,7 @@ export function installRuntimeKeys(deps: RuntimeKeyDeps): void {
       mapOpen: deps.garageSession.mapOpen,
       inGarage: deps.garageSession.inGarage,
       phoneOpen: Boolean(deps.phone?.open),
+      touch: TOUCH,
     };
   };
   deps.win.document.addEventListener('pointerlockchange', () => {

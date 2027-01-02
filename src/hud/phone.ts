@@ -28,6 +28,7 @@ import {
   type PhoneServiceId,
 } from './phone-state.ts';
 import type { RainlineHud } from './rainline-hud.ts';
+import { TOUCH } from './touch-text.ts';
 
 const PHONE = { visibilityRadius: 3.6, refresh: 0.2, reach: 68, markerHeight: 2.05 } as const;
 
@@ -307,7 +308,7 @@ export function createPhone(
     if (state.screen === 'home') {
       kicker.textContent = 'MALIBU  /  SERVICES';
       title.textContent = 'Coast Phone';
-      footer.textContent = '↑↓ Select · ↵ Call · Esc Stow';
+      footer.textContent = TOUCH ? 'Tap to call' : '↑↓ Select · ↵ Call · Esc Stow';
       if (order) {
         const dist = Math.round(Math.hypot(order.car.car.x - p.x, order.car.car.z - p.z));
         statusEl.textContent = `${waiting ? 'Waiting for traffic' : order.braking ? 'Stopping' : 'Valet en route'} · ${dist} m · ${order.road}`;
@@ -315,7 +316,7 @@ export function createPhone(
         statusEl.textContent = statusText;
       } else if (tracked) {
         const dist = Math.round(Math.hypot(tracked.car.x - p.x, tracked.car.z - p.z));
-        statusEl.textContent = `${deliveredTag} · ${dist} m ${compassBearing(tracked.car.x - p.x, tracked.car.z - p.z)}. Press F beside it.`;
+        statusEl.textContent = `${deliveredTag} · ${dist} m ${compassBearing(tracked.car.x - p.x, tracked.car.z - p.z)}. ${TOUCH ? 'Tap Use' : 'Press F'} beside it.`;
       } else if (personal && personal.hp <= 0) {
         statusEl.textContent = 'Your personal car is totaled. Call Mors Malibu Mutual.';
       } else {
@@ -380,7 +381,7 @@ export function createPhone(
 
     kicker.textContent = 'MALIBU  /  FLEET';
     title.textContent = 'Call Vehicle';
-    footer.textContent = '↑↓ Pick · ↵ Summon · ⌫ Back';
+    footer.textContent = TOUCH ? 'Tap to summon' : '↑↓ Pick · ↵ Summon · ⌫ Back';
     const selectedVeh = PHONE_VEHICLE_CATALOG[state.vehicleIndex];
     statusEl.textContent = selectedVeh ? selectedVeh.hint : 'Return to Malibu contacts.';
 
@@ -484,7 +485,7 @@ export function createPhone(
     waiting = result === 'waiting';
     if (result === 'arrived') delivered = car;
     if (result === 'arrived' || result === 'cancelled') {
-      statusText = result === 'arrived' ? 'Your coupe is here. Press F by the car.' : 'Delivery stopped.';
+      statusText = result === 'arrived' ? TOUCH ? 'Your coupe is here. Tap Use by the car.' : 'Your coupe is here. Press F by the car.' : 'Delivery stopped.';
       hud.toast(statusText, 'good');
       cooldown = 0;
     }

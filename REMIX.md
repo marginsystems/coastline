@@ -196,7 +196,7 @@ export function dressAsCat(model: THREE.Object3D, seed: number): void {
 - **Paths stay relative** (`models/...`, never `/models/...`): the game runs from a subfolder. No requests to other servers.
 - **No multiplayer server and no camera in a remix.** Without the three edits the game still starts, but waits for a server it does not get and asks another address for extra files.
 - **Saves work** on the arcade: it keeps `localStorage` for each game and player, so cash, rank and bought cars stay. Use `readStorage` and `writeStorage` from `src/page.ts`, which fail quietly where it is missing.
-- **Phones**: the game needs a keyboard and a mouse and has no touch controls. Say so in your listing.
+- **Phones**: a touch screen gets its own buttons, from `TOUCH_BUTTONS` in `src/hud/touch-controls.ts` and `src/styles/touch.css`. They press the same keys a keyboard does, so a new key needs a button there too. Building, throwing and talking to residents have no button yet.
 - **Looks unused, is needed**: `src/qa-bridge.ts` (test hooks), `licenses/` and `public/fonts/`.
 
 ## Check your remix

@@ -58,6 +58,7 @@ import type { OnFootHud } from './hud/onfoot-hud.ts';
 import type { PursuitOverlay } from './hud/pursuit-hud.ts';
 import type { RainlineHud } from './hud/rainline-hud.ts';
 import type { StreakCallout } from './hud/streak-callout.ts';
+import { touchMode, type TouchControls } from './hud/touch-controls.ts';
 import type { MapDot } from './hud/world-hud.ts';
 import type { Controls } from './input.ts';
 import type { LivingCitySession } from './living-city-session.ts';
@@ -135,6 +136,7 @@ export interface FrameLoopDeps {
   readonly heroCar: HeroCarManager;
   readonly remoteVehicles: RemoteVehicleFleet;
   readonly vehicleProbe: VehicleProbe;
+  readonly touch: TouchControls | null;
   readonly hud: RainlineHud;
   readonly audio: GameAudio;
   readonly driveAudio: DriveAudioCoordinator;
@@ -174,7 +176,7 @@ export function createFrameLoop(deps: FrameLoopDeps): () => void {
   const {
     state, stage, hudRoot, playerName, openWorld, sim, rigPool, parkedFleet, atmosphere,
     carFx, fx, throwableFx, remoteCosmeticsFx, wrecks, heroCar, remoteVehicles, vehicleProbe,
-    hud, audio, driveAudio, coastalAmbience, onFootHud, combatIndicators, pursuitOverlay,
+    touch, hud, audio, driveAudio, coastalAmbience, onFootHud, combatIndicators, pursuitOverlay,
     lobbyBoard, streakCallout, damageNumbers, nameTags, controls, net, cameraRig, footMotion,
     career, garageSession, freeroamActivity, worldEvents, throwCtrl, deathRecap, phone,
     driveAcoustics, driveFeedback, pvp, worldSync, livingCity, progress, activeVehicle,
@@ -355,6 +357,10 @@ export function createFrameLoop(deps: FrameLoopDeps): () => void {
     const heroVeh = activeVehicle();
     const isDriving = player.mode.kind === 'driving';
     hud.setOnFoot(!isDriving);
+    touch?.setMode(touchMode({
+      modeKind: player.mode.kind, alive: player.alive, flying: heroVeh?.kind === 'jet' || heroVeh?.kind === 'ufo', phoneOpen: phone.open,
+      covered: hud.menu.isOpen || garageSession.mapOpen || garageSession.inGarage,
+    }));
 
     let carX = heroVeh?.car.x ?? 0, carY = heroVeh?.air.y ?? 0, carZ = heroVeh?.car.z ?? 0, carYaw = heroVeh?.car.yaw ?? 0;
     let carPitch = heroVeh?.air.pitch ?? 0, carRoll = heroVeh?.air.roll ?? 0;

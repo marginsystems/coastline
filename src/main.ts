@@ -16,6 +16,7 @@ import './styles/gunplay-hud.css';
 import './styles/sprint-hud.css';
 import './styles/menu.css';
 import './styles/narrow-window.css';
+import './styles/touch.css';
 import * as THREE from 'three';
 import { addCharacterSamples, addEncounterSamples } from './boot-samples.ts';
 import { createWindshieldBurst } from './fx/windshield.ts';
@@ -59,6 +60,8 @@ import { createLazyPhone } from './hud/lazy-phone.ts';
 import { createPursuitOverlay } from './hud/pursuit-hud.ts';
 import { createRainlineHud } from './hud/rainline-hud.ts';
 import { createStreakCallout, killConfirmBadge } from './hud/streak-callout.ts';
+import { createTouchControls, createTouchTarget } from './hud/touch-controls.ts';
+import { TOUCH } from './hud/touch-text.ts';
 import { createControls } from './input.ts';
 import { localAssets } from './local-assets.ts';
 import { mountResidentChat } from './resident-chat.ts';
@@ -212,6 +215,7 @@ async function boot(): Promise<void> {
       mapOpen: false,
       inGarage: false,
       phoneOpen: false,
+      touch: TOUCH,
     });
   };
   const controls = createControls(
@@ -226,6 +230,8 @@ async function boot(): Promise<void> {
     () => canLockGameplay(),
   );
   controls.yaw = sim.primaryHuman().player.yaw;
+  const touch = TOUCH ? createTouchControls(createTouchTarget(window, canvas, controls.look)) : null;
+  if (touch) hudRoot.prepend(touch.element);
   let joinShiftApplied = false;
   const net = createNetSession(params.get('server'), playerName, (label, online) => onFootHud.setMultiplayerStatus(lab ? 'AI Lab · Settings' : label, online), (playerId) => {
     const slot = Math.max(0, (playerId - 10) % 4);
@@ -378,13 +384,13 @@ async function boot(): Promise<void> {
     damageNumbers, cameraRig, getListenerAxes, onCareerAward: career.award, onFeat: sendFeat,
   });
   let audioUnlocked = false;
-  const unlockAudio = (): void => {
-    if (audioUnlocked) return;
+  const unlockAudio = (event: Event): void => {
+    if (audioUnlocked || !event.isTrusted) return;
     audioUnlocked = true;
     audio.unlock(); driveAudio.unlock(); reloadAudio.unlock(); combatSfx.unlock(); coastalAmbience.unlock();
     audio.music('radio');
   };
-  window.addEventListener('pointerdown', unlockAudio, { passive: true });
+  window.addEventListener(TOUCH ? 'pointerup' : 'pointerdown', unlockAudio, { passive: true });
   window.addEventListener('keydown', unlockAudio, { passive: true });
 
   const throwCtrl = createThrowableController(combatSfx);
@@ -411,6 +417,7 @@ async function boot(): Promise<void> {
       mapOpen: garageSession.mapOpen,
       inGarage: garageSession.inGarage,
       phoneOpen: phone.open,
+      touch: TOUCH,
     });
   };
   let composingMessage = (): boolean => false;
@@ -560,7 +567,7 @@ async function boot(): Promise<void> {
     glass,
     state, stage, hudRoot, playerName, openWorld, sim, rigPool, parkedFleet, atmosphere,
     carFx, fx, throwableFx, remoteCosmeticsFx, wrecks, heroCar, remoteVehicles, vehicleProbe,
-    hud, audio, driveAudio, coastalAmbience, onFootHud, combatIndicators, pursuitOverlay,
+    touch, hud, audio, driveAudio, coastalAmbience, onFootHud, combatIndicators, pursuitOverlay,
     lobbyBoard, streakCallout, damageNumbers, nameTags, controls, net, cameraRig, footMotion,
     career, garageSession, freeroamActivity, worldEvents, throwCtrl, deathRecap, phone,
     driveAcoustics, driveFeedback, pvp, worldSync, livingCity, progress, activeVehicle,

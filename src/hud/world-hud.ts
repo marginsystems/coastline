@@ -15,6 +15,7 @@ import { createGarageVehiclesPanel } from './garage-vehicles.ts';
 import { createHudIcon } from './icons.ts';
 import { formatMapDistance } from './world-map-math.ts';
 import { createSwapText } from './swap-text.ts';
+import { TOUCH } from './touch-text.ts';
 import { arrestVisual, clampMinimapObjective, starVisual } from './world-hud-visuals.ts';
 export { arrestVisual, clampMinimapObjective, starVisual } from './world-hud-visuals.ts';
 import '../styles/world.css';
@@ -253,7 +254,7 @@ export function createWorldHud(world: World): WorldHud {
   const ratio = Math.min(window.devicePixelRatio || 1, 2);
   canvas.width = Math.round(MINIMAP.size * ratio);
   canvas.height = Math.round(MINIMAP.size * ratio);
-  const mapBadge = make('span', 'map-badge', 'O · MAP');
+  const mapBadge = make('span', 'map-badge', TOUCH ? 'MAP' : 'O · MAP');
   mapTrigger.append(canvas, mapBadge);
   const where = createSwapText('where', '');
   const gpsRow = make('div', 'gps-row');

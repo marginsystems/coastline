@@ -106,3 +106,13 @@ test('padded controls keep small corners, only thin tracks and dots are fully ro
     }
   }
 });
+
+test('no rule sets translate and transform together, because the build drops the translate', () => {
+  for (const { path, lines } of sources) {
+    if (!path.endsWith('.css')) continue;
+    for (const [, selector = '', body = ''] of lines.join('\n').matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      const both = /(^|[;\s])translate:/.test(body) && /(^|[;\s])transform:/.test(body);
+      assert.ok(!both, `${path} sets both in ${selector.trim()}`);
+    }
+  }
+});

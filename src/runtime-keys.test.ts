@@ -89,6 +89,7 @@ test('pointer capture gate allows driving and on-foot capture while blocking ove
   assert.equal(canCaptureGameplayPointer(base), true);
   assert.equal(shouldOpenMenuOnPointerUnlock(base), true);
   assert.equal(canCaptureGameplayPointer({ ...base, modeKind: 'on-foot' }), true);
+  assert.equal(canCaptureGameplayPointer({ ...base, touch: true }), false);
   assert.equal(shouldOpenMenuOnPointerUnlock({ ...base, modeKind: 'on-foot' }), true);
   assert.equal(canCaptureGameplayPointer({ ...base, modeKind: 'entering-vehicle' }), true);
   assert.equal(shouldOpenMenuOnPointerUnlock({ ...base, modeKind: 'entering-vehicle' }), false);

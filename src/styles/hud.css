@@ -604,56 +604,6 @@ body.pointer-locked * {
 .hud[data-meme] .score .total { color: #ffd23f; }
 .hud[data-meme] .radio { display: none; }
 
-.touch {
-  display: none;
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  opacity: 0;
-  transform: translateY(18px);
-  transition: opacity var(--spring-smooth-ms) var(--spring-smooth), transform var(--spring-bouncy-ms) var(--spring-bouncy);
-}
-
-.hud[data-mode='countdown'] .touch, .hud[data-mode='racing'] .touch { opacity: 1; transform: none; }
-.hud[data-mode='countdown'] .touch-button, .hud[data-mode='racing'] .touch-button { pointer-events: auto; }
-
-.touch-cluster {
-  position: absolute;
-  display: flex;
-  gap: 12px;
-  align-items: flex-end;
-}
-
-.touch-cluster.steer { left: max(18px, env(safe-area-inset-left)); bottom: max(22px, env(safe-area-inset-bottom)); }
-.touch-cluster.drive { right: max(18px, env(safe-area-inset-right)); bottom: max(22px, env(safe-area-inset-bottom)); }
-.touch-cluster.kick { right: max(18px, env(safe-area-inset-right)); bottom: calc(max(22px, env(safe-area-inset-bottom)) + 104px); }
-.touch-cluster.menu { left: max(18px, env(safe-area-inset-left)); top: 132px; }
-
-.touch-button {
-  display: grid;
-  place-items: center;
-  min-width: 58px;
-  height: 58px;
-  padding: 0 14px;
-  border: 0;
-  border-radius: var(--radius);
-  background: var(--glass);
-  color: var(--ink);
-  font: inherit;
-  font-size: 14px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  touch-action: none;
-  outline: none;
-  -webkit-tap-highlight-color: transparent;
-  pointer-events: none;
-  transition: transform var(--spring-bouncy-ms) var(--spring-bouncy), background-color var(--spring-snappy-ms) var(--spring-snappy);
-}
-
-.touch-button.big { min-width: 86px; height: 86px; font-size: 22px; }
-.touch-cluster.menu .touch-button { min-width: 0; height: 38px; font-size: 12px; }
-.touch-button.down { transform: scale(0.92); background: rgba(255, 255, 255, 0.22); }
-
 @media (max-width: 760px), (pointer: coarse) {
   .keys { display: none; }
   .lobby { left: max(18px, env(safe-area-inset-left)); right: max(18px, env(safe-area-inset-right)); bottom: max(24px, env(safe-area-inset-bottom)); }
@@ -669,11 +619,4 @@ body.pointer-locked * {
   .radio-track { font-size: 13px; }
   .perf { left: 14px; bottom: 6px; }
   .drift { top: 26vh; }
-}
-
-@media (pointer: coarse) {
-  .touch { display: block; }
-  .perf { display: none; }
-  .touch-cluster.menu { top: 150px; }
-  .radio { left: auto; right: max(14px, env(safe-area-inset-right)); top: auto; bottom: calc(max(22px, env(safe-area-inset-bottom)) + 230px); }
 }

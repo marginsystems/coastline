@@ -53,6 +53,7 @@ export interface Controls {
   queueCommand(cmd: SimCommand): void;
   sample(active: boolean, ads: boolean, driving: boolean, takeCommand?: boolean): InputFrame;
   readDriveLook(): DriveLook;
+  look(dx: number, dy: number): void;
   requestLock(canvas: HTMLCanvasElement): void;
 }
 
@@ -246,22 +247,26 @@ export function createControls(
     freeLookPitch = clamp(freeLookPitch - dy * sens, -0.7, 0.7);
   };
 
+  const look = (movedX: number, movedY: number): void => {
+    const { dx, dy } = sanitizeMouseDelta(movedX, movedY);
+    if (dx === 0 && dy === 0) return;
+    if (lastDriving) {
+      driveLookX += dx;
+      driveLookY += dy;
+      return;
+    }
+    const sens = INPUT_TUNE.mouseSensitivity * sensitivity * (mouseRight || keyZoom() ? INPUT_TUNE.adsSensitivityShare : 1);
+    if (boarding?.() || keys.has('AltLeft') || keys.has('AltRight')) {
+      orbit(dx, dy, sens);
+    } else {
+      yaw = wrapAngle(yaw - dx * sens);
+      pitch = clamp(pitch - dy * sens, INPUT_TUNE.pitchMin, INPUT_TUNE.pitchMax);
+    }
+  };
+
   win.addEventListener('mousemove', (e) => {
     if (locked) {
-      const { dx, dy } = sanitizeMouseDelta(e.movementX, e.movementY);
-      if (dx === 0 && dy === 0) return;
-      if (lastDriving) {
-        driveLookX += dx;
-        driveLookY += dy;
-        return;
-      }
-      const sens = INPUT_TUNE.mouseSensitivity * sensitivity * (mouseRight || keyZoom() ? INPUT_TUNE.adsSensitivityShare : 1);
-      if (boarding?.() || keys.has('AltLeft') || keys.has('AltRight')) {
-        orbit(dx, dy, sens);
-      } else {
-        yaw = wrapAngle(yaw - dx * sens);
-        pitch = clamp(pitch - dy * sens, INPUT_TUNE.pitchMin, INPUT_TUNE.pitchMax);
-      }
+      look(e.movementX, e.movementY);
       return;
     }
     if (e.target === canvas) {
@@ -349,6 +354,7 @@ export function createControls(
       driveLookY = 0;
       return { pixelsX, pixelsY, back: mouseRight || keys.has('KeyC') };
     },
+    look,
     requestLock,
     sample(active, ads, driving, takeCommand = true) {
       if (isTextField(win.document.activeElement)) active = false;

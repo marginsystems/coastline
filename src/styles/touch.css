@@ -1,0 +1,214 @@
+.touch { display: none; }
+
+@media (pointer: coarse) {
+  .hud {
+    --pedal: clamp(58px, min(20vw, 21vh), 82px);
+    --stick: clamp(96px, min(32vw, 38vh), 128px);
+    --floor: max(14px, env(safe-area-inset-bottom));
+    --side: max(14px, env(safe-area-inset-left), env(safe-area-inset-right));
+    --roof: max(14px, env(safe-area-inset-top));
+  }
+
+  .touch { display: block; position: absolute; inset: 0; }
+  .touch-look { position: absolute; inset: 0; touch-action: none; }
+  .touch:is(.mode-drive, .mode-fly, .mode-foot) .touch-look { pointer-events: auto; }
+
+  .touch-stick {
+    position: absolute;
+    left: var(--side);
+    bottom: var(--floor);
+    display: grid;
+    place-items: center;
+    box-sizing: border-box;
+    width: var(--stick);
+    height: var(--stick);
+    border: 1px solid rgba(243, 246, 251, 0.2);
+    border-radius: 50%;
+    background: var(--glass);
+    touch-action: none;
+  }
+
+  .touch-stick.sprint { border-color: var(--cyan); }
+  .touch-knob { width: 42%; height: 42%; border-radius: 50%; background: rgba(243, 246, 251, 0.34); }
+
+  .touch-cluster { position: absolute; display: flex; gap: 8px; align-items: flex-end; }
+  .touch-cluster.steer { left: var(--side); bottom: var(--floor); }
+  .touch-cluster.drive { right: var(--side); bottom: var(--floor); }
+  .touch-cluster.system { right: var(--side); top: var(--roof); gap: 6px; }
+
+  .touch-cluster.foot {
+    right: var(--side);
+    bottom: var(--floor);
+    display: grid;
+    grid-template: '. heal swap reload' 46px 'use aim fire fire' 46px 'jump jump fire fire' 46px / 50px 50px 50px 50px;
+    align-items: stretch;
+    gap: 6px;
+  }
+
+  .touch-button {
+    display: none;
+    place-items: center;
+    box-sizing: border-box;
+    min-width: 54px;
+    height: 54px;
+    padding: 0 6px;
+    border: 0;
+    border-radius: 8px;
+    background: var(--glass);
+    color: var(--ink);
+    font: 700 13px/1 var(--ui-face);
+    outline: none;
+    touch-action: none;
+    -webkit-tap-highlight-color: transparent;
+    transition: transform var(--spring-bouncy-ms) var(--spring-bouncy), background-color var(--spring-snappy-ms) var(--spring-snappy);
+  }
+
+  .touch-button .hud-icon { width: 22px; height: 22px; }
+  .touch-button.big { width: var(--pedal); height: var(--pedal); font-size: 16px; }
+  .touch-button.big .hud-icon { width: 30px; height: 30px; }
+  .touch-button.down { transform: scale(0.93); background: rgba(255, 255, 255, 0.26); }
+  .touch-cluster.system .touch-button { min-width: 40px; height: 40px; padding: 0; }
+  .touch-cluster.foot .touch-button { width: auto; min-width: 0; height: auto; padding: 0; }
+  .touch-button[aria-label='Heal'] { grid-area: heal; }
+  .touch-button[aria-label='Swap'] { grid-area: swap; }
+  .touch-button[aria-label='Reload'] { grid-area: reload; }
+  .touch-button[aria-label='Use'] { grid-area: use; }
+  .touch-button[aria-label='Aim'] { grid-area: aim; }
+  .touch-button[aria-label='Jump'] { grid-area: jump; }
+  .touch-button[aria-label='Fire'] { grid-area: fire; }
+
+  .touch.mode-drive .touch-button[data-modes~='drive'],
+  .touch.mode-fly .touch-button[data-modes~='fly'],
+  .touch.mode-foot .touch-button[data-modes~='foot'],
+  .touch.mode-phone .touch-button[data-modes~='phone'] {
+    display: grid;
+    pointer-events: auto;
+  }
+
+  .touch-stick { opacity: 0; pointer-events: none; }
+  .touch.mode-foot .touch-stick { opacity: 1; pointer-events: auto; }
+
+  .hud .perf, .hud .volume, .hud .of-lock-hint, .hud .of-slot-key, .hud .of-throwable-badge, .hud .trans-key, .hud .radio-station,
+  .hud .citizen-mood-card, .hud .world-clock-active, .hud .of-wood, .hud .of-fire-mode-pill, .hud .of-slot:not(.active) { display: none; }
+
+  .hud .audio { top: calc(var(--roof) + 48px); right: calc(var(--side) + 148px); bottom: auto; padding: 0 2px; gap: 2px; }
+  .hud .radio { top: calc(var(--roof) + 48px); right: var(--side); bottom: auto; left: auto; width: 140px; max-width: 140px; min-height: 38px; padding: 4px 10px; }
+  .hud .radio-meta { min-width: 0; overflow: hidden; }
+  .hud .radio-meta * { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .hud .mp-pill { top: calc(var(--roof) + 96px); right: var(--side); left: auto; transform: none; }
+  .hud .of-objective, .hud:has(.gps-row.active) .of-objective { top: calc(var(--roof) + 122px); right: var(--side); left: auto; transform: none; }
+
+  .hud .wanted { top: calc(var(--roof) + 150px); right: var(--side); left: auto; translate: none; }
+  .hud .wanted .heat { letter-spacing: 0.06em; }
+  .hud .arrest { top: calc(var(--roof) + 206px); right: var(--side); left: auto; translate: none; }
+  .hud .stealth-evade-pill { top: calc(var(--roof) + 206px); }
+  .hud .police-dispatch-banner { top: calc(var(--roof) + 280px); }
+  .hud .sprint-strip { top: calc(var(--roof) + 210px); right: 0; left: 0; margin-inline: auto; width: min(362px, calc(100vw - 2 * var(--side))); }
+
+  .hud .world-clock-wrap { top: calc(var(--roof) + 138px); left: var(--side); }
+  .hud .minimap .gps-row { top: 206px; left: 0; width: 190px; }
+  .hud:has(.touch.mode-foot) .minimap .gps-row { top: 276px; }
+  .hud .speech-caption { top: auto; bottom: calc(var(--floor) + 172px); }
+
+  .hud .of-bottom { position: static; transform: none; }
+  .hud .of-prompt { left: 50%; bottom: calc(var(--floor) + 172px); max-width: calc(100vw - 2 * var(--side)); }
+  .hud .of-hotbar { position: absolute; left: auto; right: var(--side); display: flex; justify-content: flex-end; width: auto; transform: none; bottom: calc(var(--floor) + 158px); }
+
+  .hud .of-vitals {
+    position: absolute;
+    top: calc(var(--roof) + 176px);
+    left: var(--side);
+    flex-wrap: wrap;
+    box-sizing: border-box;
+    width: 150px;
+    gap: 3px 10px;
+    padding: 7px 10px;
+  }
+
+  .hud .of-stats { padding-left: 0; border-left: 0; }
+
+  .hud .speedo {
+    left: var(--side);
+    right: auto;
+    top: auto;
+    bottom: calc(var(--floor) + var(--pedal) + 10px);
+    box-sizing: border-box;
+    width: calc(var(--pedal) * 2 + 8px);
+    min-width: 0;
+    padding: 8px 10px;
+    gap: 5px;
+  }
+
+  .hud .speedo .telemetry-top { padding-bottom: 0; }
+  .hud .speedo .rpm-meter, .hud .speedo .drive-telemetry-strip:not(:has([data-state='flat'])) { display: none; }
+  .hud .speedo .meter-title .label { font-size: 11px; letter-spacing: 0.04em; }
+  .hud .speedo .draft-tag { top: -30px; right: auto; left: 0; }
+}
+
+@media (pointer: coarse) and (orientation: portrait) {
+  .touch-cluster.drive { display: grid; grid-template: 50px var(--pedal) / 62px var(--pedal); align-items: stretch; }
+  .touch-cluster.drive .touch-button { width: auto; min-width: 0; height: auto; }
+  .hud .of-prompt { bottom: calc(var(--floor) + 222px); }
+}
+
+@media (pointer: coarse) and (orientation: landscape) {
+  .hud .score { top: var(--roof); left: calc(var(--side) + 108px); }
+  .hud .mp-pill { top: var(--roof); left: 50%; right: auto; transform: translateX(-50%); }
+  .hud .of-objective, .hud:has(.gps-row.active) .of-objective { top: calc(var(--roof) + 26px); left: 50%; right: auto; transform: translateX(-50%); }
+  .hud .wanted { top: calc(var(--roof) + 54px); right: auto; left: 50%; translate: -50% 0; }
+  .hud .arrest { top: calc(var(--roof) + 142px); right: auto; left: 50%; translate: -50% 0; }
+  .hud .stealth-evade-pill { top: calc(var(--roof) + 142px); }
+  .hud .police-dispatch-banner { top: calc(var(--roof) + 108px); }
+  .hud .sprint-strip { top: calc(var(--roof) + 108px); }
+  .hud .flat-tyre-badge, .hud .garage-prompt { bottom: calc(var(--floor) + var(--pedal) + 14px); }
+  .hud .speedo { left: calc(var(--side) + var(--pedal) * 2 + 18px); bottom: var(--floor); width: 150px; }
+  .hud .world-clock-wrap { top: calc(var(--roof) + 36px); left: calc(var(--side) + 108px); }
+  .hud .of-vitals { top: calc(var(--roof) + 74px); left: calc(var(--side) + 108px); }
+  .hud .minimap .gps-row { top: 74px; left: 108px; width: 160px; }
+  .hud:has(.touch.mode-foot) .minimap .gps-row { top: 166px; left: 116px; }
+  .hud .of-prompt { left: 44%; bottom: var(--floor); max-width: 44vw; }
+}
+
+@media (pointer: coarse) and (max-height: 480px) {
+  .hud .coast-phone:not([hidden]) {
+    top: var(--roof);
+    right: calc(var(--side) + 50px);
+    bottom: var(--floor);
+    display: flex;
+    box-sizing: border-box;
+    width: 250px;
+    border-radius: 22px;
+    scale: none;
+  }
+  .hud .phone-screen { display: flex; flex-direction: column; box-sizing: border-box; width: 100%; padding: 8px 10px; border-radius: 15px; }
+  .hud .phone-screen header, .hud .phone-screen p, .hud .phone-service { display: none; }
+  .hud .phone-screen h2 { font-size: 17px; }
+  .hud .phone-list { flex: 1; min-height: 0; max-height: none; }
+  .death-recap-root .death-recap-card { gap: 6px; padding: 8px 12px; }
+  .death-recap-root .death-recap-row:nth-child(n + 2), .death-recap-root .death-recap-breakdown-head { display: none; }
+}
+
+@media (pointer: coarse) and (max-height: 300px) {
+  .death-recap-root .death-recap-hitsplit { display: none; }
+  .hud { --pedal: 50px; --stick: 92px; --floor: 8px; --side: 8px; --roof: 8px; }
+  .hud .audio, .hud .radio, .hud .mp-pill, .hud .of-objective, .hud .world-clock-wrap, .hud .score, .hud .of-stats, .hud .of-hotbar,
+  .hud .speedo .meter, .hud .speedo .gear-badge { display: none; }
+  .hud .panel.minimap, .hud .minimap .map-trigger, .hud .minimap .map { width: 72px; height: 72px; }
+  .hud .minimap .map-badge { display: none; }
+  .hud .minimap .gps-row, .hud:has(.touch.mode-foot) .minimap .gps-row { top: 110px; left: 0; width: 150px; }
+  .hud:has(.touch.mode-foot) .minimap .gps-row { top: 80px; }
+  .touch-cluster.steer, .touch-cluster.drive { gap: 5px; }
+  .touch-cluster.drive .touch-button:not(.big) { min-width: 46px; height: 46px; padding: 0 3px; font-size: 12px; }
+  .touch-cluster.system { gap: 4px; }
+  .touch-cluster.system .touch-button { min-width: 34px; height: 34px; }
+  .touch-cluster.foot { grid-template: '. heal swap reload' 36px 'use aim fire fire' 36px 'jump jump fire fire' 36px / 46px 46px 46px 46px; gap: 4px; }
+  .hud .speedo { top: 84px; bottom: auto; left: var(--side); width: 104px; padding: 4px 8px; }
+  .hud .speedo .speed { font-size: 26px; }
+  .hud .of-vitals { top: var(--roof); left: 88px; width: 132px; padding: 4px 8px; }
+  .hud .of-prompt { left: 88px; bottom: auto; top: 62px; max-width: 150px; transform: none; padding: 4px 8px; font-size: 11px; }
+  .hud .wanted { top: 48px; right: var(--side); left: auto; translate: none; min-width: 0; padding: 4px 8px; }
+  .hud .wanted .heat-line { display: none; }
+  .hud .arrest { top: 78px; width: 150px; padding: 4px 8px; }
+  .hud .police-dispatch-banner { top: 78px; }
+  .hud .sprint-strip { top: 46px; left: 88px; right: var(--side); width: auto; }
+}

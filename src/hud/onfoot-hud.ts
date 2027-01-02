@@ -13,6 +13,7 @@ import { createNetPill } from './net-pill.ts';
 import { createSniperScope } from './sniper-scope.ts';
 import type { ActivityObjectiveView } from './freeroam-activity.ts';
 import { createSprintStrip } from './sprint-strip.ts';
+import { keyless, TOUCH } from './touch-text.ts';
 
 export const ONFOOT_HUD_TUNE = {
   lowHpThreshold: 30,
@@ -624,7 +625,7 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
       if (healSuggestion) {
         if (healSuggestion.label !== lastHealText) {
           lastHealText = healSuggestion.label;
-          healNudge.textContent = healSuggestion.label;
+          healNudge.textContent = keyless(healSuggestion.label);
         }
         if (healSuggestion.stat !== lastHealStat) {
           lastHealStat = healSuggestion.stat;
@@ -783,7 +784,7 @@ export function createOnFootHud(root: HTMLElement, audioCues?: OnFootHudAudioCue
       const nextPromptShow = nextPromptText.length > 0;
       if (nextPromptShow && nextPromptText !== lastPromptText) {
         lastPromptText = nextPromptText;
-        prompt.textContent = nextPromptText;
+        prompt.textContent = keyless(nextPromptText, TOUCH && !p.gesture && buildKind === null);
       }
       if (nextPromptShow !== lastPromptShow) {
         lastPromptShow = nextPromptShow;

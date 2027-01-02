@@ -1,8 +1,9 @@
 .world-event-hud {
   position: fixed;
   top: 76px;
-  left: 50%;
-  translate: -50% 0;
+  left: 0;
+  right: 0;
+  margin-inline: auto;
   z-index: 10;
   width: min(348px, calc(100vw - 32px));
   box-sizing: border-box;

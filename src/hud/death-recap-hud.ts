@@ -6,6 +6,7 @@ import {
   type DeathRecapAttackerRowView,
   type DeathRecapMode,
 } from './death-recap-format.ts';
+import { keyless } from './touch-text.ts';
 import '../styles/death-recap.css';
 
 export interface DeathRecapHud {
@@ -386,7 +387,7 @@ export function createDeathRecapHud(root: HTMLElement): DeathRecapHud {
 
       if (view.respawnCta !== lastCtaText) {
         lastCtaText = view.respawnCta;
-        ctaBtn.textContent = view.respawnCta;
+        ctaBtn.textContent = keyless(view.respawnCta);
       }
 
       const ctaReady = mode === 'br' || view.canManualRespawn;
