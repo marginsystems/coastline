@@ -264,6 +264,7 @@ export function buildTownTrees(spots: readonly TreeSpot[], assets: TownTreeAsset
     return { placements, meshes, ordered: new Array<Placement>() };
   });
   let lastX = Infinity, lastZ = Infinity, lastLow = -1, lastHigh = -1, lastReach = -1;
+  const range = { start: 0, end: 0 };
   return {
     group, foliage,
     update(x: number, z: number, detail: number, day: number, reach: number = STREET_TREES.maxDrawDistance, seconds: number = 0): void {
@@ -288,12 +289,13 @@ export function buildTownTrees(spots: readonly TreeSpot[], assets: TownTreeAsset
         ordered.sort((a, b) => a.key - b.key);
         for (const { mesh, side } of meshes) {
           mesh.count = 0;
+          if (side) {
+            const end = side === 'near' ? high.x : low.x;
+            range.start = Math.max(0, end - STREET_TREES.fadeWidth - STREET_TREES.refresh);
+            range.end = end + STREET_TREES.refresh;
+          }
           for (const { transform, colour, distance } of ordered) {
-            if (side) {
-              const end = side === 'near' ? high.x : low.x;
-              const range = { start: Math.max(0, end - STREET_TREES.fadeWidth - STREET_TREES.refresh), end: end + STREET_TREES.refresh };
-              if ((side === 'near' && high.x <= 0) || !lodNeeds(side, distance, range)) continue;
-            }
+            if (side && ((side === 'near' && high.x <= 0) || !lodNeeds(side, distance, range))) continue;
             mesh.setMatrixAt(mesh.count, transform);
             mesh.setColorAt(mesh.count++, colour);
           }

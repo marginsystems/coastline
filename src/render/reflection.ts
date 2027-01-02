@@ -5,6 +5,7 @@ export const REFLECTED_LAYER = 0;
 export const UNREFLECTED_LAYER = 1;
 export const REFLECTION_MSAA_SAMPLES = 4;
 export const COLOR_ONLY_RESOLVE: Pick<THREE.RenderTargetOptions, 'resolveDepthBuffer' | 'resolveStencilBuffer'> = { resolveDepthBuffer: false, resolveStencilBuffer: false };
+export const REFLECTION = { keepWarmSeconds: 2.5 } as const;
 
 const WATER_VISIBILITY = { onset: 0.012, full: 0.12 } as const;
 const MIRROR_FILTER = { anisotropy: 16, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter } as const;
@@ -36,6 +37,8 @@ export class PlanarReflection {
   readonly strength: THREE.IUniform<number> = { value: 0 };
   private coverage = 1;
   private raining = false;
+  private idleSeconds = 0;
+  private readonly desired: { width: number; height: number; samples: number };
   private readonly mirrored = new THREE.PerspectiveCamera();
   private readonly eye = new THREE.Vector3();
   private readonly rotation = new THREE.Matrix4();
@@ -46,12 +49,28 @@ export class PlanarReflection {
   private canReuse = false;
 
   constructor(samples = REFLECTION_MSAA_SAMPLES) {
+    this.desired = { width: 2, height: 2, samples };
     this.target = new THREE.WebGLRenderTarget(2, 2, { ...COLOR_ONLY_RESOLVE, ...MIRROR_FILTER, type: THREE.HalfFloatType, samples });
     this.mirrored.layers.set(REFLECTED_LAYER);
     this.mirrored.userData[BELOW_GROUND] = true;
   }
 
+  get desiredSize(): { readonly width: number; readonly height: number; readonly samples: number } {
+    return this.desired;
+  }
+
+  private restoreTarget(): void {
+    if (this.target.samples !== this.desired.samples) {
+      this.target.samples = this.desired.samples;
+      this.target.dispose();
+    }
+    if (this.target.width !== this.desired.width || this.target.height !== this.desired.height) {
+      this.target.setSize(this.desired.width, this.desired.height);
+    }
+  }
+
   setSamples(samples: number): void {
+    this.desired.samples = samples;
     if (this.target.samples === samples) return;
     this.target.samples = samples;
     this.target.dispose();
@@ -59,14 +78,27 @@ export class PlanarReflection {
   }
 
   setSize(width: number, height: number): void {
-    this.target.setSize(Math.max(1, Math.floor(width)), Math.max(1, Math.floor(height)));
+    const w = Math.max(1, Math.floor(width));
+    const h = Math.max(1, Math.floor(height));
+    this.desired.width = w;
+    this.desired.height = h;
+    if (this.coverage > 0) {
+      this.target.setSize(w, h);
+    } else if (this.idleSeconds >= REFLECTION.keepWarmSeconds) {
+      this.target.setSize(1, 1);
+    }
     this.invalidate();
   }
 
   setWater(rain: number, retained: number): void {
     this.raining = rain > WATER_VISIBILITY.onset;
     this.coverage = THREE.MathUtils.smoothstep(Math.max(rain, retained), WATER_VISIBILITY.onset, WATER_VISIBILITY.full);
-    if (!this.coverage) this.invalidate();
+    if (!this.coverage) {
+      this.invalidate();
+      return;
+    }
+    this.idleSeconds = 0;
+    this.restoreTarget();
   }
 
   get needsCapture(): boolean {
@@ -80,7 +112,15 @@ export class PlanarReflection {
 
   update(renderer: Pick<THREE.WebGLRenderer, 'getRenderTarget' | 'setRenderTarget' | 'clear' | 'render'>,
     scene: THREE.Scene, camera: THREE.PerspectiveCamera, deltaSeconds: number, dynamicLevel = 0): void {
-    if (!this.coverage) return;
+    if (!this.coverage) {
+      this.idleSeconds += deltaSeconds;
+      if (this.idleSeconds >= REFLECTION.keepWarmSeconds) {
+        this.target.setSize(1, 1);
+      }
+      return;
+    }
+    this.idleSeconds = 0;
+    this.restoreTarget();
     this.eye.setFromMatrixPosition(camera.matrixWorld);
     if (this.eye.y <= 0) {
       this.invalidate();

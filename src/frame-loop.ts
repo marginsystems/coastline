@@ -1,6 +1,6 @@
 import { onAnyRoad } from '../sim/world/roads.ts';
 import { sprayWater } from './fx/tyre-spray.ts';
-import { vehicleUser } from '../sim/world/road-users.ts';
+import { vehicleUser, type RoadUser } from '../sim/world/road-users.ts';
 import { ballBone } from './character/gait.ts';
 import { ROAD_WAVES } from './world/road-waves.ts';
 import { createRoomPursuit } from './room-pursuit.ts';
@@ -206,16 +206,23 @@ export function createFrameLoop(deps: FrameLoopDeps): () => void {
   let fpsMs = 0;
   let sceneShown = false;
   let wasInGarage = false;
+  let lastDaylight = Number.NaN;
+  let lastCopFleet: FleetView | null = null;
   const activeActorIds = new Set<number>();
   const parkedList: FleetCar[] = [];
   const copList: FleetCar[] = [];
   const spawnedBotRigs = new Set<number>();
   const rigVisibility = createRigVisibility();
   const emergency = emergencyView(stage.scene, rigPool);
+  const pursuitEvents: ReturnType<CoastlineSim['step']> = [];
+  const colliderUsers: RoadUser[] = [];
+  const frames = new Map<number, InputFrame>();
   const footCandidates: FootHitCandidate[] = [];
   const tagViews: NameTagView[] = [];
   const extraDots: MapDot[] = [];
   const burnableVehicles: Vehicle[] = [];
+  const wallRayOrigin = { x: 0, y: 0, z: 0 };
+  const wallRayDir = { x: 0, y: 0, z: 0 };
 
   const frame = (nowMs: number): void => {
     requestAnimationFrame(frame);
@@ -232,24 +239,33 @@ export function createFrameLoop(deps: FrameLoopDeps): () => void {
 
     const daylight = openWorld.daylight();
     const heroBefore = activeVehicle();
-    const pursuitEvents: ReturnType<CoastlineSim['step']> = [];
+    pursuitEvents.length = 0;
     net.advanceCity?.(nowMs);
     const contactView = pursuit(rawDt, heroBefore, pursuitEvents);
     const trafficView = net.city?.active ? net.city.pose : contactView?.trafficView;
     if (pursuitEvents.length) processEvents(pursuitEvents);
     if (heroBefore) {
-      openWorld.activity.step(state.elapsed, dt, sim.primaryHuman().player.mode.kind === 'driving' ? heroBefore.car : sim.primaryHuman().player, sim.citizenBridge.colliders.map(c => vehicleUser(c)), trafficView);
+      colliderUsers.length = 0;
+      for (const collider of sim.citizenBridge.colliders) colliderUsers.push(vehicleUser(collider));
+      openWorld.activity.step(state.elapsed, dt, sim.primaryHuman().player.mode.kind === 'driving' ? heroBefore.car : sim.primaryHuman().player, colliderUsers, trafficView);
     }
 
     footCandidates.length = 0;
-    for (const actors of [sim.humans.values(), sim.bots]) {
-      for (const { id, player } of actors) {
-        const body = pedestrianBody(player);
-        if (body) footCandidates.push({ id, x: body.x, y: body.y, z: body.z, height: player.height });
-      }
+    for (const { id, player } of sim.humans.values()) {
+      const body = pedestrianBody(player);
+      if (body) footCandidates.push({ id, x: body.x, y: body.y, z: body.z, height: player.height });
+    }
+    for (const { id, player } of sim.bots) {
+      const body = pedestrianBody(player);
+      if (body) footCandidates.push({ id, x: body.x, y: body.y, z: body.z, height: player.height });
     }
     if (footCandidates.length > 0) {
-      for (const hit of [...openWorld.activity.checkFootHits(footCandidates), ...livingCity.checkFootHits(footCandidates)]) {
+      for (const hit of openWorld.activity.checkFootHits(footCandidates)) {
+        const hitEvts = sim.hitActorFromTraffic(hit.actorId, hit.carX, hit.carZ, hit.carVx, hit.carVz, hit.speed);
+        processEvents(hitEvts);
+        audio.play('impact', 0.45);
+      }
+      for (const hit of livingCity.checkFootHits(footCandidates)) {
         const hitEvts = sim.hitActorFromTraffic(hit.actorId, hit.carX, hit.carZ, hit.carVx, hit.carVz, hit.speed);
         processEvents(hitEvts);
         audio.play('impact', 0.45);
@@ -260,7 +276,7 @@ export function createFrameLoop(deps: FrameLoopDeps): () => void {
     sim.headlightsOff = garageSession.headlightsOff;
     accumulator += dt;
     let steps = 0, frameCarImpact = 0, firstSubstep = true;
-    const frames = new Map<number, InputFrame>();
+    frames.clear();
     const walkers = livingCity.collectWalkers();
     const simStart = performance.now();
     while (accumulator >= DT && steps < MAX_STEPS_PER_FRAME) {
@@ -287,7 +303,14 @@ export function createFrameLoop(deps: FrameLoopDeps): () => void {
       lastCarInput = garageSession.inGarage ? IDLE_INPUT : rawDriveInput;
       if (isDriving) state.buildKind = null;
 
-      if (hv) state.prevCar = { x: hv.car.x, y: hv.air.y, z: hv.car.z, yaw: hv.car.yaw, pitch: hv.air.pitch, roll: hv.air.roll };
+      if (hv) {
+        state.prevCar.x = hv.car.x;
+        state.prevCar.y = hv.air.y;
+        state.prevCar.z = hv.car.z;
+        state.prevCar.yaw = hv.car.yaw;
+        state.prevCar.pitch = hv.air.pitch;
+        state.prevCar.roll = hv.air.roll;
+      }
       actorFrames.captureVehicles(sim.vehicles);
       actorFrames.captureHeroWheels(hv);
       emergency.capture(sim);
@@ -420,14 +443,26 @@ export function createFrameLoop(deps: FrameLoopDeps): () => void {
           wheelYOffsets[i] = wheelRoadOffset(w.z, carY, heroVeh.air.pitch, carGroundAt(sim.world.malibu, wheelWorld.x, wheelWorld.z), w.x, heroVeh.air.roll);
         }
       }
-      const wallAhead = sim.world.shotRayDist(
-        { x: carX, y: carY + 0.72, z: carZ },
-        { x: Math.sin(carYaw), y: 0, z: Math.cos(carYaw) },
-        30,
-      );
+      wallRayOrigin.x = carX;
+      wallRayOrigin.y = carY + 0.72;
+      wallRayOrigin.z = carZ;
+      wallRayDir.x = Math.sin(carYaw);
+      wallRayDir.y = 0;
+      wallRayDir.z = Math.cos(carYaw);
+      const wallAhead = sim.world.shotRayDist(wallRayOrigin, wallRayDir, 30);
       heroCar.setEnvironmentLight(stage.scene.environmentIntensity);
-      heroCar.setDaylight(daylight);
-      for (const fleet of [openWorld.activity, parkedFleet, state.copFleet, remoteVehicles]) fleet?.setDaylight(daylight);
+      if (daylight !== lastDaylight) {
+        lastDaylight = daylight;
+        heroCar.setDaylight(daylight);
+        openWorld.activity.setDaylight(daylight);
+        parkedFleet?.setDaylight(daylight);
+        state.copFleet?.setDaylight(daylight);
+        remoteVehicles.setDaylight(daylight);
+        lastCopFleet = state.copFleet;
+      } else if (state.copFleet && state.copFleet !== lastCopFleet) {
+        lastCopFleet = state.copFleet;
+        state.copFleet.setDaylight(daylight);
+      }
       activeCarVisual.update(heroVeh.car, isDriving ? lastCarInput : IDLE_INPUT, wallAhead, dt, {
         grounded: !heroVeh.air.airborne && heroVeh.air.surface !== 'water',
         landingSpeed: heroVeh.air.landed,

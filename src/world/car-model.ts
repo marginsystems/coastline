@@ -223,7 +223,7 @@ export async function loadCar(
   coastReflections = false,
   options?: CarModelOptions,
 ): Promise<CarVisual> {
-  const coastEnvironment = coastReflections ? loadCoastReflectionMap() : null;
+  const coastEnvironment = coastReflections ? loadCoastReflectionMap : null;
   const gltf = await loadSharedGltf(options?.url ?? CAR_LOOK.url);
   const scaleX = options?.footprintScaleX ?? 1;
   const scaleZ = options?.footprintScaleZ ?? 1;
@@ -294,6 +294,17 @@ export async function loadCar(
     material, strength: CAR_LOOK.environmentScale * (material.name === 'Glass' ? CAR_LOOK.glassReflection : 1),
   }));
   const reflections = vehicleReflections(coastEnvironment, reflectiveFinishes);
+  const reflectiveMaterials = new Set<THREE.Material>(reflectiveFinishes.map((entry) => entry.material));
+  root.traverse((node) => {
+    if (!(node instanceof THREE.Mesh)) return;
+    const nodeMaterials: readonly THREE.Material[] = Array.isArray(node.material) ? node.material : [node.material];
+    if (!nodeMaterials.some((mat) => reflectiveMaterials.has(mat))) return;
+    const previous = node.onBeforeRender;
+    node.onBeforeRender = (renderer, renderScene, camera, geometry, material, group) => {
+      reflections.ensureFallback();
+      previous.call(node, renderer, renderScene, camera, geometry, material, group);
+    };
+  });
   const headlamps = named('Headlight');
   const comboLamps = named('Lamps');
   for (const material of comboLamps) {

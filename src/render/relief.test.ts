@@ -51,3 +51,54 @@ test('an object hidden below the flat view is still drawn when a hill lifts it',
 test('the shader carries every hill', () => {
   assert.ok(RELIEF_GLSL.split('reliefHill(at').length > 8);
 });
+
+test('cached relief lights lift dynamic point and spot lights without traversing the scene during renders', () => {
+  const landscape = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera();
+  camera.position.set(1100, 2, 60);
+  camera.updateMatrixWorld();
+
+  const observedPointY: number[] = [];
+  const observedTargetY: number[] = [];
+  const point = new THREE.PointLight(0xffffff, 1, 20);
+  point.position.set(1100, 3, -200);
+  const spot = new THREE.SpotLight(0xffffff, 1, 40);
+  spot.position.set(1100, 4, -200);
+  spot.target.position.set(1100, 1, -200);
+
+  const renderer: Pick<THREE.WebGLRenderer, 'render'> = {
+    render() {
+      const group = new THREE.Group();
+      landscape.onBeforeRender({} as THREE.WebGLRenderer, landscape, camera, {} as THREE.BufferGeometry, {} as THREE.Material, group);
+      observedPointY.push(point.matrixWorld.elements[13] ?? 0);
+      observedTargetY.push(spot.target.matrixWorld.elements[13] ?? 0);
+      landscape.onAfterRender({} as THREE.WebGLRenderer, landscape, camera, {} as THREE.BufferGeometry, {} as THREE.Material, group);
+    },
+  };
+  reliefRenderer(renderer, landscape);
+
+  const carrier = new THREE.Group();
+  carrier.add(point, spot, spot.target);
+  landscape.add(carrier);
+  landscape.updateMatrixWorld(true);
+
+  let renderTraverses = 0;
+  const origTraverse = landscape.traverse.bind(landscape);
+  landscape.traverse = (cb) => {
+    renderTraverses += 1;
+    origTraverse(cb);
+  };
+
+  const expectedLift = reliefAt(1100, -200) - reliefAt(1100, 60);
+  for (let i = 0; i < 65; i++) renderer.render(landscape, camera);
+  assert.equal(renderTraverses, 0);
+  assert.ok(Math.abs((observedPointY[0] ?? 0) - (3 + expectedLift)) < 1e-6);
+  assert.ok(Math.abs((observedTargetY[0] ?? 0) - (1 + expectedLift)) < 1e-6);
+  assert.ok(Math.abs((point.matrixWorld.elements[13] ?? 0) - 3) < 1e-6);
+  assert.ok(Math.abs((spot.target.matrixWorld.elements[13] ?? 0) - 1) < 1e-6);
+
+  landscape.remove(carrier);
+  observedPointY.length = 0;
+  renderer.render(landscape, camera);
+  assert.ok(Math.abs((observedPointY[0] ?? 0) - 3) < 1e-6);
+});

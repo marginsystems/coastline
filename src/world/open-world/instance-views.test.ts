@@ -303,3 +303,39 @@ test('furniture that is refilled as the player walks keeps every piece the camer
   }
   views.dispose();
 });
+
+test('pre-indexed instanceViews skips root.traverseVisible on steady frames and tracks dynamic add/remove and ancestor visibility', () => {
+  const { root, mesh, start, end, data, views } = setup(false);
+  let traverses = 0;
+  root.traverseVisible = () => { traverses += 1; };
+
+  start(false);
+  assert.deepEqual(data(), [[0, 2], [6.25, 3]]);
+  assert.equal(traverses, 0);
+  end();
+
+  const nested = new THREE.Group();
+  const extra = rigidFixture(new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), 2));
+  extra.setMatrixAt(0, new THREE.Matrix4().makeTranslation(0, 0, 0));
+  extra.setMatrixAt(1, new THREE.Matrix4().makeTranslation(80, 0, 0));
+  nested.add(extra);
+  root.add(nested);
+
+  start(false);
+  assert.equal(extra.count, 1);
+  assert.equal(traverses, 0);
+  end();
+
+  nested.visible = false;
+  start(false);
+  assert.equal(extra.count, 2);
+  end();
+
+  nested.visible = true;
+  nested.remove(extra);
+  start(false);
+  assert.equal(extra.count, 2);
+  assert.equal(traverses, 0);
+  end();
+  views.dispose();
+});

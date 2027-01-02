@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RELIEF_UNIFORM } from '../../render/relief.ts';
 import { PANORAMA_UV_GLSL } from '../../render/sky-panorama.ts';
+import { releaseAfterUpload } from '../../render/texture-release.ts';
 import { surfaceUrl, tiledTexture } from '../surfaces.ts';
 import { RANGE_FORMAT, type MountainSurface } from './santa-monica-data.ts';
 
@@ -198,7 +199,7 @@ function mountainTexture(name: string, bytes: Uint8Array, width: number, height:
   texture.generateMipmaps = true;
   texture.anisotropy = MOUNTAIN.anisotropy;
   texture.needsUpdate = true;
-  return texture;
+  return releaseAfterUpload(texture);
 }
 
 export function mountainMaterial(surface: MountainSurface, sky: THREE.ShaderMaterial): THREE.ShaderMaterial {

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
+import { releaseAfterUpload } from './texture-release.ts';
 
 const COAST_PHOTO = 'hdr/malibu_sky_1k.hdr';
 
@@ -8,10 +9,11 @@ interface ReflectiveFinish {
   readonly strength: number;
 }
 
-interface VehicleReflections {
+export interface VehicleReflections {
   setEnvironmentLight(intensity: number): void;
   setReflectionProbe(texture: THREE.Texture | null): void;
   setCoastFallback(enabled: boolean): void;
+  ensureFallback(): void;
 }
 
 let coastMap: Promise<THREE.Texture | null> | undefined;
@@ -22,7 +24,7 @@ export function loadCoastReflectionMap(): Promise<THREE.Texture | null> {
     texture.wrapS = THREE.RepeatWrapping;
     texture.wrapT = THREE.ClampToEdgeWrapping;
     texture.needsUpdate = true;
-    return texture;
+    return releaseAfterUpload(texture);
   }).catch((error: unknown) => {
     console.warn('Could not load coastal vehicle reflections.', error);
     return null;
@@ -30,7 +32,9 @@ export function loadCoastReflectionMap(): Promise<THREE.Texture | null> {
   return coastMap;
 }
 
-export function vehicleReflections(map: Promise<THREE.Texture | null> | null, finishes: readonly ReflectiveFinish[]): VehicleReflections {
+type CoastMapSource = Promise<THREE.Texture | null> | (() => Promise<THREE.Texture | null>) | null;
+
+export function vehicleReflections(map: CoastMapSource, finishes: readonly ReflectiveFinish[]): VehicleReflections {
   let coastTexture: THREE.Texture | null = null;
   let coastEnabled = map !== null;
   let coastRequested = false;
@@ -49,16 +53,16 @@ export function vehicleReflections(map: Promise<THREE.Texture | null> | null, fi
     }
   };
 
-  const loadCoast = (source: Promise<THREE.Texture | null>): void => {
-    if (coastRequested) return;
+  const requestCoast = (): void => {
+    if (coastRequested || !coastEnabled || probe !== null) return;
     coastRequested = true;
+    const source = typeof map === 'function' ? map() : map ?? loadCoastReflectionMap();
     void source.then((texture) => {
       coastTexture = texture;
       refresh();
     });
   };
 
-  if (map) loadCoast(map);
   return {
     setEnvironmentLight(intensity) {
       if (intensity === sceneIntensity) return;
@@ -71,10 +75,10 @@ export function vehicleReflections(map: Promise<THREE.Texture | null> | null, fi
       refresh();
     },
     setCoastFallback(enabled) {
-      if (enabled) loadCoast(loadCoastReflectionMap());
       if (coastEnabled === enabled) return;
       coastEnabled = enabled;
       refresh();
     },
+    ensureFallback: requestCoast,
   };
 }

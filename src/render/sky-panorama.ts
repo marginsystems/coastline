@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { decodePanorama, PANORAMA_RGBE } from './panorama-rgbe.ts';
 import { runBootWorker } from '../boot-worker.ts';
+import { releaseAfterUpload } from './texture-release.ts';
 
 export const PANORAMA = {
   path: 'hdr/' + PANORAMA_RGBE.original,
@@ -51,7 +52,7 @@ export function panoramaTexture({ width, height, data }: PanoramaPixels): THREE.
   photo.colorSpace = THREE.LinearSRGBColorSpace;
   photo.magFilter = THREE.LinearFilter;
   photo.flipY = true;
-  return photo;
+  return releaseAfterUpload(photo);
 }
 
 async function readPanorama(): Promise<THREE.DataTexture> {

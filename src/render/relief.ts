@@ -51,8 +51,6 @@ if (uRelief.y != 0.0) {
 }
 `;
 
-const LAMPS = { refreshFrames: 30 } as const;
-
 const state = new Float32Array(4);
 
 export const RELIEF_UNIFORM: THREE.IUniform<Float32Array> = { value: state };
@@ -134,7 +132,32 @@ function enter(sign: number, eye: number): void {
 
 function raiseLamps(landscape: THREE.Scene): void {
   const raised = new Map<THREE.Object3D, number>();
-  let lamps: THREE.Object3D[] = [], frames = 0;
+  const lights = new Set<THREE.PointLight | THREE.SpotLight>();
+  const watched = new Set<THREE.Object3D>();
+  const onChildAdded = (event: { readonly child: THREE.Object3D }): void => {
+    watchSubtree(event.child);
+  };
+  const onChildRemoved = (event: { readonly child: THREE.Object3D }): void => {
+    unwatchSubtree(event.child);
+  };
+  const watchSubtree = (root: THREE.Object3D): void => {
+    root.traverse((node) => {
+      if (watched.has(node)) return;
+      watched.add(node);
+      node.addEventListener('childadded', onChildAdded);
+      node.addEventListener('childremoved', onChildRemoved);
+      if (node instanceof THREE.PointLight || node instanceof THREE.SpotLight) lights.add(node);
+    });
+  };
+  const unwatchSubtree = (root: THREE.Object3D): void => {
+    root.traverse((node) => {
+      if (!watched.delete(node)) return;
+      node.removeEventListener('childadded', onChildAdded);
+      node.removeEventListener('childremoved', onChildRemoved);
+      if (node instanceof THREE.PointLight || node instanceof THREE.SpotLight) lights.delete(node);
+    });
+  };
+  watchSubtree(landscape);
   const raise = (object: THREE.Object3D): void => {
     const at = object.matrixWorld.elements;
     const lift = liftAt(at[12] ?? 0, at[14] ?? 0);
@@ -142,14 +165,10 @@ function raiseLamps(landscape: THREE.Scene): void {
     raised.set(object, lift);
   };
   landscape.onBeforeRender = () => {
-    if (frames++ % LAMPS.refreshFrames === 0) {
-      lamps = [];
-      landscape.traverse((object) => {
-        if (object instanceof THREE.PointLight) lamps.push(object);
-        else if (object instanceof THREE.SpotLight) lamps.push(object, object.target);
-      });
+    for (const light of lights) {
+      if (!raised.has(light)) raise(light);
+      if (light instanceof THREE.SpotLight && !raised.has(light.target)) raise(light.target);
     }
-    for (const lamp of lamps) if (!raised.has(lamp)) raise(lamp);
   };
   landscape.onAfterRender = () => {
     for (const [lamp, lift] of raised) lamp.matrixWorld.elements[13] = (lamp.matrixWorld.elements[13] ?? 0) - lift;

@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import * as THREE from 'three';
+import { Pass } from 'three/examples/jsm/postprocessing/Pass.js';
+import { sizeComposer } from './stage.ts';
 import { kickScopedCompile } from './stage-compile.ts';
 
 test('kickScopedCompile restores scene.fog, materials, visibility, and instance counts synchronously before promises settle', async () => {
@@ -133,4 +136,53 @@ test('kickScopedCompile restores scene state and disposes owned depth materials 
     matA.dispose();
     matB.dispose();
   }
+});
+
+test('sizeComposer keeps composer render targets at 1x1 when fuseOutput is active and restores drawn size otherwise', () => {
+  const renderTarget1 = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
+  const renderTarget2 = renderTarget1.clone();
+  const passSizes: [number, number][] = [];
+  class RecordingPass extends Pass {
+    override setSize(w: number, h: number): void { passSizes.push([w, h]); }
+  }
+  const pass = new RecordingPass();
+  let fullSetSize: [number, number] | null = null;
+  const composer = {
+    renderTarget1,
+    renderTarget2,
+    passes: [pass],
+    setSize(w: number, h: number) {
+      fullSetSize = [w, h];
+      renderTarget1.setSize(w, h);
+      renderTarget2.setSize(w, h);
+      for (const p of this.passes) p.setSize(w, h);
+    },
+  };
+
+  sizeComposer(composer, 1920, 1080, true);
+  assert.deepEqual([renderTarget1.width, renderTarget1.height], [1, 1]);
+  assert.deepEqual([renderTarget2.width, renderTarget2.height], [1, 1]);
+  assert.deepEqual(passSizes.at(-1), [1920, 1080]);
+  assert.equal(fullSetSize, null);
+
+  sizeComposer(composer, 1920, 1080, false);
+  assert.deepEqual([renderTarget1.width, renderTarget1.height], [1920, 1080]);
+  assert.deepEqual([renderTarget2.width, renderTarget2.height], [1920, 1080]);
+  assert.deepEqual(fullSetSize, [1920, 1080]);
+
+  sizeComposer(composer, 1280, 720, true);
+  assert.deepEqual([renderTarget1.width, renderTarget1.height], [1, 1]);
+  assert.deepEqual([renderTarget2.width, renderTarget2.height], [1, 1]);
+  assert.deepEqual(passSizes.at(-1), [1280, 720]);
+
+  renderTarget1.dispose();
+  renderTarget2.dispose();
+});
+
+test('stage configures depth-free EffectComposer buffers, dedicated 2x2 shadow warmup target, and WebGL context recovery', () => {
+  const source = readFileSync('src/render/stage.ts', 'utf8');
+  assert.ok(source.includes('{ type: THREE.HalfFloatType, depthBuffer: false }'));
+  assert.ok(source.includes('const shadowWarmup = new THREE.WebGLRenderTarget(2, 2, { depthBuffer: true, stencilBuffer: false })'));
+  assert.ok(source.includes('recoverGraphics(canvas, () => { showGraphicsRecoveryNotice(); })'));
+  assert.ok(source.includes('pacific.update(renderer, scene, camera, reflection.desiredSize, deltaSeconds)'));
 });

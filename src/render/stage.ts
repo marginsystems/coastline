@@ -35,6 +35,7 @@ import { createSteadyShadows } from '../three-kit/steady-shadows.ts';
 import { bindTextureTranscoder } from '../world/model-loader.ts';
 import { loadedDecodedTextures } from '../world/surfaces.ts';
 import { buildingSunUniforms } from './building-sun.ts';
+import { recoverGraphics, showGraphicsRecoveryNotice } from './graphics-recovery.ts';
 import { streetProbeUniforms } from './street-probes.ts';
 import { collectFirstDraws, drawForFirstTime, drawInBatches, drawsSettled, programsHeld, sceneBuffer, warmupScene } from './first-draws.ts';
 import {
@@ -273,11 +274,29 @@ function isTextureReadyForUpload(texture: THREE.Texture): boolean {
   return true;
 }
 
+export function sizeComposer(
+  composer: Pick<EffectComposer, 'renderTarget1' | 'renderTarget2' | 'passes' | 'setSize'>,
+  width: number,
+  height: number,
+  fuseOutput: boolean,
+): void {
+  const w = Math.max(1, Math.floor(width));
+  const h = Math.max(1, Math.floor(height));
+  if (fuseOutput) {
+    composer.renderTarget1.setSize(1, 1);
+    composer.renderTarget2.setSize(1, 1);
+    for (const pass of composer.passes) pass.setSize(w, h);
+  } else {
+    composer.setSize(w, h);
+  }
+}
+
 export function createStage(canvas: HTMLCanvasElement): Stage {
   THREE.ShaderChunk.cube_uv_reflection_fragment = shareCubeProjection(THREE.ShaderChunk.cube_uv_reflection_fragment);
   THREE.ShaderChunk.lights_fragment_begin = skipUnlitDirectLights(THREE.ShaderChunk.lights_fragment_begin);
   THREE.ShaderChunk.shadowmap_pars_fragment = stableShadowReceivers(THREE.ShaderChunk.shadowmap_pars_fragment);
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+  recoverGraphics(canvas, () => { showGraphicsRecoveryNotice(); });
   bindTextureTranscoder(renderer);
   skipEmptyDraws(renderer);
   const prod = typeof import.meta.env === 'object' && import.meta.env !== null && import.meta.env.PROD === true;
@@ -304,7 +323,9 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
   const pacific = new PacificReflection();
   const reflection = new PlanarReflection(supportedSamples(tier.msaaSamples, sampleCounts));
   const steadyShadows = createSteadyShadows();
-  const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType }));
+  const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false }));
+  composer.setPixelRatio(1);
+  const shadowWarmup = new THREE.WebGLRenderTarget(2, 2, { depthBuffer: true, stencilBuffer: false });
   const scenePass = new MultisampledScenePass(scene, camera, supportedSamples(tier.msaaSamples, sampleCounts));
   composer.addPass(scenePass);
   const ao = new SceneAoPass(scene, camera, scenePass.depth, RENDER.aoScale);
@@ -362,6 +383,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
   let lensExposure = 0;
   let airSpeed = 0;
   let motionEffects = true;
+  let fuseOutput = true;
   let lightsStale = false;
   let compileChain: Promise<void> = Promise.resolve();
   const governor = new DynamicScaleGovernor();
@@ -390,7 +412,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
     }
     if (morphology) morphology.enabled = useMorphology;
     edgeAntialias.enabled = !useMorphology && samples === 0;
-    const fuseOutput = !useMorphology && !edgeAntialias.enabled;
+    fuseOutput = !useMorphology && !edgeAntialias.enabled;
     output.enabled = !fuseOutput;
     setLensUniform('uFuseOutput', fuseOutput ? 1 : 0);
   }
@@ -423,8 +445,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
     const drawnHeight = Math.max(1, Math.floor(height * pixelRatio));
     renderer.setPixelRatio(1);
     renderer.setSize(drawnWidth, drawnHeight, false);
-    composer.setPixelRatio(1);
-    composer.setSize(drawnWidth, drawnHeight);
+    sizeComposer(composer, drawnWidth, drawnHeight, fuseOutput);
     if (!tier.morphologicalAA) morphology?.setSize(1, 1);
     reflection.setSize(drawnWidth * Math.max(tier.reflectionScale, 0.05), drawnHeight * Math.max(tier.reflectionScale, 0.05));
     setLensUniform(LENS_ASPECT, width / height);
@@ -528,7 +549,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
         const ownedDepthMaterials: THREE.Material[] = [];
         try {
           kickScopedCompile(
-            renderer, scene, camera, object, scenePass.target, composer.writeBuffer, noLights,
+            renderer, scene, camera, object, scenePass.target, shadowWarmup, noLights,
             compiles, ownedDepthMaterials,
           );
           lightsStale = false;
@@ -589,7 +610,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
           const originalMaterial = mesh.material;
           try {
             mesh.material = depthMat;
-            view.submit(renderer, camera, lighting, composer.writeBuffer, [mesh]);
+            view.submit(renderer, camera, lighting, shadowWarmup, [mesh]);
           } finally {
             mesh.material = originalMaterial;
           }
@@ -717,7 +738,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
       withSharedTransforms(scene, () => {
         if (tier.reflectionScale > 0) {
           reflection.update(renderer, scene, camera, deltaSeconds, governor.activeLevel);
-          pacific.update(renderer, scene, camera, reflection.target, deltaSeconds);
+          pacific.update(renderer, scene, camera, reflection.desiredSize, deltaSeconds);
         }
         air.update(camera, coastalSun, activeTier.coastalAirSteps);
         setLensUniform('uCoastGrade', renderer.toneMapping === THREE.AgXToneMapping ? 1 : 0);

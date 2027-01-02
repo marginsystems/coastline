@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { ShopStreet } from '../../sim/world/shopfronts.ts';
 import { TOWN_SUN } from '../../sim/world/town-weather.ts';
 import { installStreetReflections } from './street-reflections.ts';
+import { releaseAfterUpload } from './texture-release.ts';
 import type { Block } from '../../sim/world/world.ts';
 
 const SKY = {
@@ -68,7 +69,7 @@ function* shadeStreets(blocks: readonly Mass[]) {
   texture.name = 'Malibu sky obstruction and street bounce';
   texture.magFilter = texture.minFilter = THREE.LinearFilter;
   texture.needsUpdate = true;
-  return { texture, bounds: new THREE.Vector4(left, top, width * cell, height * cell) };
+  return { texture: releaseAfterUpload(texture), bounds: new THREE.Vector4(left, top, width * cell, height * cell) };
 }
 
 export function streetIrradiance(blocks: readonly Mass[]) {

@@ -86,6 +86,7 @@ export function buildTownActivity(
   const cars = (options?.ambientSedans ?? true) ? allTraffic : ambulances;
   const vehicleViews: FleetCar[] = [], claimed: FleetCar[] = [];
   let fleet: FleetView | null = null, ems: FleetView | null = null;
+  let currentDaylight: number | null = null;
   const medical: FleetCar[] = [];
   let disposed = false;
   const fleetCapacity = Math.max(cars.length + 16, 20);
@@ -96,6 +97,7 @@ export function buildTownActivity(
         if (!view) return;
         if (disposed) return view.dispose();
         ems = view;
+        if (currentDaylight !== null) ems.setDaylight(currentDaylight);
         group.add(view.group);
       }).catch((error: unknown) => console.warn('Ambulance could not load.', error));
     void whenBootSettled()
@@ -107,6 +109,7 @@ export function buildTownActivity(
           return;
         }
         fleet = view;
+        if (currentDaylight !== null) fleet.setDaylight(currentDaylight);
         group.add(view.group);
       }).catch((error: unknown) => console.warn('Malibu ambient traffic could not load.', error));
   }
@@ -123,16 +126,46 @@ export function buildTownActivity(
   const visitorPaces = new Map<number, number>();
   const trafficHp = new Float32Array(cars.length).fill(140);
   const trafficViews = cars.map((car) => ({ ambulance: car.ambulance, x: car.x, y: 0, z: car.z, yaw: car.yaw, speed: car.speed, wrecked: false }));
+  const activeTrafficViews: typeof trafficViews = [];
+  const signals = crossings.map((crossing) => signalAt(0, crossing.offset));
+  const footHits: TrafficFootHit[] = [];
+  const fleetSlots = cars.map((car) => ({
+    structure: car.structure,
+    x: car.x,
+    y: 0,
+    z: car.z,
+    yaw: car.yaw,
+    pitch: 0,
+    paint: car.paint,
+    strobe: !!car.ambulance,
+    dim: false,
+    braking: car.braking,
+    steer: car.steer,
+    exhaust: { key: car, speed: 0 },
+  }));
   let previousDraw: number | null = null;
 
   return {
-    group, cars, claimed, get trafficCars() { return trafficViews.filter((_, i) => !cars[i]?.taken); },
+    group, cars, claimed,
+    get trafficCars() {
+      activeTrafficViews.length = 0;
+      for (let i = 0; i < trafficViews.length; i++) {
+        const view = trafficViews[i];
+        if (view && !cars[i]?.taken) activeTrafficViews.push(view);
+      }
+      return activeTrafficViews;
+    },
     setDaylight(day) {
+      if (day === currentDaylight) return;
+      currentDaylight = day;
       fleet?.setDaylight(day);
       ems?.setDaylight(day);
     },
     step(seconds, dt, player, users, trafficView) {
-      const signals = crossings.map((crossing) => signalAt(seconds, crossing.offset));
+      for (let i = 0; i < crossings.length; i++) {
+        const crossing = crossings[i];
+        if (crossing) signals[i] = signalAt(seconds, crossing.offset);
+      }
       ambulances.forEach((car, i) => {
         car.bufferedPose = trafficView && !car.taken && car.integrity !== 0 && car.remote && car.remote.age < RESPONSE.stale
           ? trafficView(-1 - i, { ...car.remote, steer: car.steer ?? 0 }) : undefined;
@@ -187,9 +220,19 @@ export function buildTownActivity(
       for (const v of claimed) (v.ambulance && ems ? medical : vehicleViews).push(v);
       for (let i = 0; i < cars.length; i++) {
         const car = cars[i];
-        if (!car || car.taken || (car.x - x) ** 2 + (car.z - z) ** 2 >= LIFE.vehicleReach ** 2) continue;
+        const slot = fleetSlots[i];
+        if (!car || !slot || car.taken || (car.x - x) ** 2 + (car.z - z) ** 2 >= LIFE.vehicleReach ** 2) continue;
         const wrecked = (trafficHp[i] ?? 140) <= 0;
-        (car.ambulance && ems ? medical : vehicleViews).push({ structure: car.structure, x: car.x, y: 0, z: car.z, yaw: car.yaw, pitch: 0, paint: car.paint, strobe: !!car.ambulance, dim: wrecked, braking: car.braking, steer: car.steer, exhaust: { key: car, speed: wrecked ? 0 : car.speed } });
+        slot.structure = car.structure;
+        slot.x = car.x;
+        slot.z = car.z;
+        slot.yaw = car.yaw;
+        slot.paint = car.paint;
+        slot.dim = wrecked;
+        slot.braking = car.braking;
+        slot.steer = car.steer;
+        slot.exhaust.speed = wrecked ? 0 : car.speed;
+        (car.ambulance && ems ? medical : vehicleViews).push(slot);
       }
       ems?.update(medical, seconds, camera, exhaust);
       fleet?.update(vehicleViews, seconds, camera, exhaust);
@@ -206,7 +249,7 @@ export function buildTownActivity(
       return { pedestrian };
     },
     checkFootHits(actors) {
-      const hits: TrafficFootHit[] = [];
+      footHits.length = 0;
       for (const car of cars) {
         if (car.taken || car.speed < IMPACT_RULES.minHitSpeed) continue;
         const shape = car.ambulance ? VEHICLES.ambulance : VEHICLES.sedan;
@@ -219,13 +262,13 @@ export function buildTownActivity(
           const lz = dx * sinY + dz * cosY;
           if (!overlapsVehicleHeight(car.ambulance ? 'ambulance' : 'sedan', lx, lz, a.y, a.height)) continue;
           if (Math.abs(lx) < shape.halfWidth + IMPACT_RULES.clearance && lz >= 0 && lz < shape.halfLength + IMPACT_RULES.clearance) {
-            hits.push({ actorId: a.id, carX: car.x, carZ: car.z, carVx: sinY * car.speed, carVz: cosY * car.speed, speed: car.speed });
+            footHits.push({ actorId: a.id, carX: car.x, carZ: car.z, carVx: sinY * car.speed, carVz: cosY * car.speed, speed: car.speed });
             car.speed *= 0.55;
             car.braking = true;
           }
         }
       }
-      return hits;
+      return footHits;
     },
     shootTraffic(origin, dir, maxDist, damage, pedestrianLimit = maxDist) {
       let bestDist = maxDist;

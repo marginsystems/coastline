@@ -84,7 +84,7 @@ export function startBootAssets(stage: Stage, heroPaint: string, vehicleId: Play
   const buildingSun = loadBuildingSun().catch((error: unknown) => {
     console.warn('Could not load the Malibu building shadow bake.', error);
   });
-  void loadStreetProbes();
+  void whenSceneryMayLoad().then(() => loadStreetProbes());
   return { rapier, surfaceScans, townTrees, carVisual, rigPool, buildingSun, parkedFleet };
 }
 

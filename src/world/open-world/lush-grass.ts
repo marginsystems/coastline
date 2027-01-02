@@ -21,6 +21,7 @@ import { TOWN_SUN, type TownWeather } from '../../../sim/world/town-weather.ts';
 import { blocksNear, rampHeight, sandStartAt, shoreAt, type World } from '../../../sim/world/world.ts';
 import { UNREFLECTED_LAYER } from '../../render/reflection.ts';
 import { BUILDING_SUN_SHADER, buildingSunUniforms } from '../../render/building-sun.ts';
+import { releaseAfterUpload } from '../../render/texture-release.ts';
 import { GrassPatches, GRASS_CELL_VERTEX } from './grass-patches.ts';
 import { surfaceUrl, tiledTexture } from '../surfaces.ts';
 import { HILL_TERRAIN } from './hill-terrain.ts';
@@ -530,6 +531,7 @@ export function assembleLushGrass(world: World, baked: BakedGrassField): LushGra
   fieldTexture.wrapT = THREE.ClampToEdgeWrapping;
   fieldTexture.generateMipmaps = false;
   fieldTexture.needsUpdate = true;
+  releaseAfterUpload(fieldTexture);
 
   const bounds = new THREE.Vector4(baked.minX, baked.minZ, baked.spanX, baked.spanZ);
   const shared: SharedGrassUniforms = {

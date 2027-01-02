@@ -1,13 +1,15 @@
 import * as THREE from 'three';
 import { whenSceneryMayLoad } from '../boot-gate.ts';
+import { cancelTextureRelease, releaseSharedMipmapsAfterUpload, textureUploadCacheKey } from '../render/texture-release.ts';
 import { joinKtx2 } from './ktx2-parts.ts';
-import { bindTextureTranscoder } from './model-loader.ts';
+import { holdTextureTranscoder, transcodeKtx2 } from './model-loader.ts';
 
 export const SURFACES = {
   anisotropy: 16,
   directory: 'textures',
   loadAttempts: 3,
   retryDelayMs: 1500,
+  transcodeAtOnce: 4,
   sharpDirectory: 'textures/sharp',
   sharpAtOnce: 2,
   sharpFirst: ['asphalt', 'sidewalk', 'kerb', 'concrete', 'grass', 'stucco', 'brick', 'facade'],
@@ -75,6 +77,12 @@ export async function withRetries<T>(load: () => Promise<T>, attempts: number, d
 
 const smallFiles = new Map<string, Uint8Array>();
 const handedOut = new Map<string, THREE.CompressedTexture[]>();
+const uploadedScans = new WeakSet<THREE.CompressedTexture>();
+let scanRenderer: Pick<THREE.WebGLRenderer, 'initTexture'> | null = null;
+
+function hasReleasedMipmaps(texture: THREE.CompressedTexture): boolean {
+  return texture.mipmaps.some((mip) => mip.data === null || mip.data === undefined);
+}
 
 async function bytesOf(url: string): Promise<Uint8Array> {
   const reply = await fetch(url);
@@ -86,9 +94,12 @@ const patiently = (url: string): Promise<Uint8Array> => withRetries(() => bytesO
 
 type Transcode = (bytes: Uint8Array) => Promise<THREE.CompressedTexture>;
 
-function transcodeWith(renderer: THREE.WebGLRenderer): Transcode {
-  const ktx = bindTextureTranscoder(renderer);
-  return (bytes) => new Promise((resolve, reject) => { ktx.parse(bytes.slice().buffer, resolve, reject); });
+export function alignSurfaceSampler(texture: THREE.CompressedTexture, url: string): THREE.CompressedTexture {
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.anisotropy = SURFACES.anisotropy;
+  if (url.endsWith('_diff.ktx2')) texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
 }
 
 export function replaceImage(texture: THREE.CompressedTexture, { source, mipmaps }: THREE.CompressedTexture): void {
@@ -97,37 +108,64 @@ export function replaceImage(texture: THREE.CompressedTexture, { source, mipmaps
   texture.needsUpdate = true;
 }
 
-async function sharpenScan(url: string, transcode: Transcode): Promise<void> {
+export async function sharpenScan(
+  url: string,
+  transcode: Transcode,
+  renderer?: Pick<THREE.WebGLRenderer, 'initTexture'>,
+): Promise<void> {
   const [small, sharp] = await Promise.all([smallFiles.get(url) ?? patiently(url), patiently(sharpUrl(url))]);
-  const whole = await transcode(joinKtx2(small, sharp)), held = compressedScans.get(url);
+  const whole = alignSurfaceSampler(await transcode(joinKtx2(small, sharp)), url), held = compressedScans.get(url);
   if (!held) return;
   const stale = [held, ...handedOut.get(url) ?? []];
-  for (const texture of stale) texture.dispose();
+  for (const texture of stale) {
+    cancelTextureRelease(texture);
+    texture.dispose();
+  }
   for (const texture of stale) replaceImage(texture, whole);
+  if (renderer) scanRenderer = renderer;
+  releaseSharedMipmapsAfterUpload(stale, renderer);
+  if (renderer && hasReleasedMipmaps(held)) uploadedScans.add(held);
 }
 
-async function sharpenScans(transcode: Transcode): Promise<void> {
-  const waiting = [...sharpenOrder()];
-  await Promise.all(Array.from({ length: SURFACES.sharpAtOnce }, async () => {
-    for (let url = waiting.shift(); url; url = waiting.shift()) {
-      await sharpenScan(url, transcode).catch((error: unknown) => console.warn(`Surface map ${url} stays at its small size.`, error));
-      smallFiles.delete(url);
-    }
-  }));
+async function sharpenScans(transcode: Transcode, renderer: THREE.WebGLRenderer): Promise<void> {
+  const release = holdTextureTranscoder();
+  try {
+    const waiting = [...sharpenOrder()];
+    await Promise.all(Array.from({ length: SURFACES.sharpAtOnce }, async () => {
+      for (let url = waiting.shift(); url; url = waiting.shift()) {
+        await sharpenScan(url, transcode, renderer).catch((error: unknown) => console.warn(`Surface map ${url} stays at its small size.`, error));
+        smallFiles.delete(url);
+      }
+    }));
+  } finally {
+    release();
+  }
 }
 
 async function transcodeScans(renderer: THREE.WebGLRenderer): Promise<void> {
-  const transcode = transcodeWith(renderer);
-  await Promise.all(surfaceFiles().map(async url => {
-    try {
-      const small = await patiently(url);
-      smallFiles.set(url, small);
-      compressedScans.set(url, await transcode(small));
-    } catch (error: unknown) {
-      console.error(`Surface map ${url} failed after ${SURFACES.loadAttempts} attempts; that surface renders without it.`, error);
-    }
-  }));
-  void whenSceneryMayLoad().then(() => sharpenScans(transcode));
+  scanRenderer = renderer;
+  const transcode: Transcode = (bytes) => transcodeKtx2(renderer, bytes);
+  const release = holdTextureTranscoder();
+  try {
+    const waiting = [...surfaceFiles()];
+    await Promise.all(Array.from({ length: SURFACES.transcodeAtOnce }, async () => {
+      for (let url = waiting.shift(); url; url = waiting.shift()) {
+        try {
+          const small = await patiently(url);
+          smallFiles.set(url, small);
+          const texture = alignSurfaceSampler(await transcode(small), url);
+          compressedScans.set(url, texture);
+          renderer.initTexture(texture);
+          uploadedScans.add(texture);
+        } catch (error: unknown) {
+          console.error(`Surface map ${url} failed after ${SURFACES.loadAttempts} attempts; that surface renders without it.`, error);
+        }
+      }
+    }));
+  } finally {
+    release();
+  }
+  void whenSceneryMayLoad().then(() => sharpenScans(transcode, renderer));
 }
 
 export function prepareSurfaceScans(renderer: THREE.WebGLRenderer): Promise<void> {
@@ -172,13 +210,24 @@ export function tiledTexture(url: string, colour: boolean, repeatU: number, repe
   const key = `${compressed ? 'k' : 'm'}|${url}|${colour ? 1 : 0}|${repeatU}|${repeatV}`;
   const cached = tiledCache.get(key);
   if (cached) return cached;
-  const copy = compressed?.clone(), texture = copy ?? new THREE.Texture();
+  let copy: THREE.CompressedTexture | undefined;
+  const uploaded = compressed !== undefined && uploadedScans.has(compressed);
+  const released = compressed !== undefined && hasReleasedMipmaps(compressed);
+  if (compressed) {
+    const savedSourceVersion = compressed.source.version;
+    copy = compressed.clone();
+    if (uploaded || released) compressed.source.version = savedSourceVersion;
+  }
+  const texture = copy ?? new THREE.Texture();
   if (copy) handedOut.set(url, [...handedOut.get(url) ?? [], copy]);
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.RepeatWrapping;
   texture.repeat.set(repeatU, repeatV);
   texture.anisotropy = SURFACES.anisotropy;
-  if (colour) texture.colorSpace = THREE.SRGBColorSpace;
+  if (colour && (!released || compressed?.colorSpace === THREE.SRGBColorSpace)) texture.colorSpace = THREE.SRGBColorSpace;
+  if (copy && compressed && scanRenderer && uploaded && textureUploadCacheKey(copy) === textureUploadCacheKey(compressed)) {
+    scanRenderer.initTexture(copy);
+  }
   tiledCache.set(key, texture);
   return texture;
 }
@@ -189,4 +238,29 @@ export function surfaceMaps(name: RoughSurface, repeatU: number = 1, repeatV: nu
     normalMap: tiledTexture(surfaceUrl(name, 'nor_gl'), false, repeatU, repeatV),
     roughnessMap: tiledTexture(surfaceUrl(name, 'rough'), false, repeatU, repeatV),
   };
+}
+
+export function seedSurfaceScanForTest(
+  url: string,
+  texture: THREE.CompressedTexture,
+  smallBytes?: Uint8Array,
+  renderer?: Pick<THREE.WebGLRenderer, 'initTexture'>,
+): void {
+  const aligned = alignSurfaceSampler(texture, url);
+  compressedScans.set(url, aligned);
+  if (smallBytes) smallFiles.set(url, smallBytes);
+  if (renderer) {
+    scanRenderer = renderer;
+    renderer.initTexture(aligned);
+    uploadedScans.add(aligned);
+  }
+}
+
+export function resetSurfacesForTest(): void {
+  compressedScans.clear();
+  smallFiles.clear();
+  handedOut.clear();
+  tiledCache.clear();
+  scanRenderer = null;
+  scanPreparation = undefined;
 }

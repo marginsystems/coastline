@@ -2,9 +2,21 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { FileLoader } from 'three';
+import { FileLoader, type WebGLRenderer } from 'three';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
-import { fetchModelEarly, loadModel, modelLoader, warmTextureTranscoder } from './model-loader.ts';
+import {
+  bindTextureTranscoder,
+  disposeIdleTranscoder,
+  fetchModelEarly,
+  hasActiveTranscoder,
+  holdTextureTranscoder,
+  ktx2WorkerLimit,
+  loadModel,
+  MODEL_TEXTURES,
+  modelLoader,
+  resetTranscoderForTest,
+  warmTextureTranscoder,
+} from './model-loader.ts';
 
 function sources(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap(entry => entry.isDirectory() ? sources(join(dir, entry.name)) : entry.name.endsWith('.ts') && !entry.name.endsWith('.test.ts') ? [join(dir, entry.name)] : []);
@@ -59,4 +71,34 @@ test('a model fetched early is downloaded once, and a failed early download is t
   online = false;
   assert.equal(await fetchModelEarly('models/late.glb'), null);
   await assert.rejects(loadModel('models/late.glb'), (error: Error) => !/KTX2/.test(error.message));
+});
+
+test('ktx2WorkerLimit caps workers to 2 on constrained or mobile devices and keeps 4 on desktop', () => {
+  assert.equal(ktx2WorkerLimit({ deviceMemory: 16, hardwareConcurrency: 8, userAgent: 'Mozilla/5.0 Macintosh', coarsePointer: false }), MODEL_TEXTURES.workerLimit);
+  assert.equal(ktx2WorkerLimit({ deviceMemory: 4, hardwareConcurrency: 8, userAgent: 'Mozilla/5.0 Macintosh', coarsePointer: false }), MODEL_TEXTURES.constrainedWorkerLimit);
+  assert.equal(ktx2WorkerLimit({ deviceMemory: 8, hardwareConcurrency: 4, userAgent: 'Mozilla/5.0 Macintosh', coarsePointer: false }), MODEL_TEXTURES.constrainedWorkerLimit);
+  assert.equal(ktx2WorkerLimit({ deviceMemory: 8, hardwareConcurrency: 8, userAgent: 'Mozilla/5.0 Android Mobile', coarsePointer: false }), MODEL_TEXTURES.constrainedWorkerLimit);
+  assert.equal(ktx2WorkerLimit({ deviceMemory: 8, hardwareConcurrency: 8, userAgent: 'Mozilla/5.0', coarsePointer: true }), MODEL_TEXTURES.constrainedWorkerLimit);
+});
+
+test('idle KTX2Loader disposes only when unheld and re-creates lazily when a later model needs transcoding', (t) => {
+  resetTranscoderForTest();
+  t.after(() => resetTranscoderForTest());
+  const fakeRenderer = {
+    extensions: { has: () => false, get: () => null },
+  } as unknown as WebGLRenderer;
+
+  const first = bindTextureTranscoder(fakeRenderer);
+  assert.equal(hasActiveTranscoder(), true);
+  const release = holdTextureTranscoder();
+  assert.equal(disposeIdleTranscoder(), false);
+  assert.equal(hasActiveTranscoder(), true);
+
+  release();
+  assert.equal(disposeIdleTranscoder(), true);
+  assert.equal(hasActiveTranscoder(), false);
+
+  const recreated = bindTextureTranscoder(fakeRenderer);
+  assert.notEqual(recreated, first);
+  assert.equal(hasActiveTranscoder(), true);
 });

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { releaseAfterUpload } from '../../render/texture-release.ts';
 import { GROCERY_STORE, type Rect } from '../../../sim/world/grocery-store.ts';
 import type { GroceryPlan } from '../../../sim/world/grocery.ts';
 import type { World } from '../../../sim/world/world.ts';
@@ -61,5 +62,6 @@ export function pavingUniforms(world: World): PavingUniforms {
   map.magFilter = map.minFilter = THREE.LinearFilter;
   map.unpackAlignment = 1;
   map.needsUpdate = true;
+  releaseAfterUpload(map);
   return { uPaving: { value: map }, uPavingFrame: { value: new THREE.Vector4(mask.minX, mask.minZ, 1 / (mask.columns * cell), 1 / (mask.rows * cell)) } };
 }

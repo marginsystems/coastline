@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
 import { FULL_QUALITY } from './quality.ts';
-import { PlanarReflection } from './reflection.ts';
+import { PlanarReflection, REFLECTION } from './reflection.ts';
 import { MultisampledScenePass } from './stage.ts';
 
 test('puddles retain the full camera resolution, HDR and sample count across resizes', () => {
@@ -154,5 +154,45 @@ test('under load rain reuses only one projected frame and refreshes on camera ch
   draw();
   draw(.2);
   assert.equal(frames, 6);
+  reflection.target.dispose();
+});
+
+test('dry planar reflection shrinks to 1x1 after grace period while keeping desiredSize and restores immediately when wet', () => {
+  const reflection = new PlanarReflection(4);
+  reflection.setSize(1280, 720);
+  assert.deepEqual(reflection.desiredSize, { width: 1280, height: 720, samples: 4 });
+  assert.deepEqual([reflection.target.width, reflection.target.height], [1280, 720]);
+
+  const camera = new THREE.PerspectiveCamera();
+  camera.position.y = 2;
+  camera.updateMatrixWorld();
+  const scene = new THREE.Scene();
+  const renderer = {
+    getRenderTarget: () => null,
+    setRenderTarget() {},
+    clear() {},
+    render() {},
+  };
+
+  reflection.setWater(0, 0);
+  reflection.update(renderer, scene, camera, REFLECTION.keepWarmSeconds * 0.4);
+  assert.deepEqual([reflection.target.width, reflection.target.height], [1280, 720]);
+
+  reflection.setSize(1440, 810);
+  reflection.update(renderer, scene, camera, REFLECTION.keepWarmSeconds * 0.4);
+  assert.deepEqual([reflection.target.width, reflection.target.height], [1280, 720]);
+  assert.deepEqual(reflection.desiredSize, { width: 1440, height: 810, samples: 4 });
+
+  reflection.update(renderer, scene, camera, REFLECTION.keepWarmSeconds * 0.3);
+  assert.deepEqual([reflection.target.width, reflection.target.height], [1, 1]);
+  assert.deepEqual(reflection.desiredSize, { width: 1440, height: 810, samples: 4 });
+
+  reflection.setSize(1600, 900);
+  reflection.setSamples(2);
+  assert.deepEqual([reflection.target.width, reflection.target.height], [1, 1]);
+  assert.deepEqual(reflection.desiredSize, { width: 1600, height: 900, samples: 2 });
+
+  reflection.setWater(1, 0);
+  assert.deepEqual([reflection.target.width, reflection.target.height, reflection.target.samples], [1600, 900, 2]);
   reflection.target.dispose();
 });

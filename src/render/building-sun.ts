@@ -5,6 +5,7 @@ import { NEON_BOUNCE_FRAGMENT, NEON_BOUNCE_SHADER } from './neon-bounce-shader.t
 import { STREET_BOUNCE, streetLight } from './street-light.ts';
 import { streetProbeUniforms } from './street-probes.ts';
 import { STREET_PROBE_SHADER } from './street-probe-shader.ts';
+import { releaseAfterUpload } from './texture-release.ts';
 import { TOWN_SUN } from '../../sim/world/town-weather.ts';
 
 export const BUILDING_SUN = {
@@ -100,7 +101,7 @@ interface BuildingSunAtlas {
 function sunDepthTexture(depth: Uint16Array, width: number, height: number): THREE.DataTexture {
   const texture = new THREE.DataTexture(depth, width, height, THREE.RedIntegerFormat, THREE.UnsignedShortType);
   texture.needsUpdate = true;
-  return texture;
+  return releaseAfterUpload(texture);
 }
 
 const standardMaterials = new WeakMap<THREE.Material, { pier: boolean }>();
@@ -217,7 +218,7 @@ export function loadBuildingSun(): Promise<void> {
       const index = 4 * ((y - atlas.minimum[1]) * width + x - atlas.minimum[0]);
       pages.set([pixelX, pixelY, start, 1], index);
     }
-    const pageMap = new THREE.DataTexture(pages, width, height, THREE.RGBAFormat, THREE.FloatType);
+    const pageMap = releaseAfterUpload(new THREE.DataTexture(pages, width, height, THREE.RGBAFormat, THREE.FloatType));
     const depthMap = sunDepthTexture(depth, atlas.width, atlas.height);
     pageMap.name = 'Malibu building shadow atlas page table';
     depthMap.name = 'Malibu building shadows from Blender Cycles';

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { reliefAt } from '../../../sim/world/relief.ts';
 import { reliefSlack, reliefState } from '../../render/relief.ts';
-import { canopyTravel } from './canopy-shadows.ts';
+import { canopyTravel, canopyVersion } from './canopy-shadows.ts';
 
 const CLUSTERS = { minimum: 128, size: 16 } as const;
 const SLOT_DATA: ReadonlySet<string> = new Set(['shrubType']);
@@ -16,6 +16,7 @@ interface Fixture {
 }
 
 const fixtures = new WeakMap<THREE.InstancedMesh, Fixture>();
+let fixtureVersion = 0;
 
 export function rigidFixture(mesh: THREE.InstancedMesh, slotName?: 'aWallPage' | 'aSheets', grouped = false) {
   if (mesh.morphTexture) return mesh;
@@ -29,6 +30,7 @@ export function rigidFixture(mesh: THREE.InstancedMesh, slotName?: 'aWallPage' |
   if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
   mesh.frustumCulled = false;
   fixtures.set(mesh, attribute ? { attribute, grouped } : { grouped });
+  fixtureVersion += 1;
   return mesh;
 }
 
@@ -121,15 +123,68 @@ function planesHitSphere(planes: readonly THREE.Plane[], x: number, y: number, z
   return true;
 }
 
+interface IndexedMesh {
+  readonly mesh: THREE.InstancedMesh;
+  readonly ancestors: readonly THREE.Object3D[];
+  readonly fixture: Fixture | undefined;
+  readonly travel: number;
+}
+
 export function instanceViews(scene: THREE.Scene, roots: readonly THREE.Group[], sun?: THREE.DirectionalLight) {
   const eye = new THREE.Frustum(), matrix = new THREE.Matrix4(), eyeMatrix = new THREE.Matrix4(), lightMatrix = new THREE.Matrix4(), ball = new THREE.Sphere();
   const bounds = new WeakMap<THREE.InstancedMesh, Bounds>();
   const packs = new WeakMap<THREE.Object3D, WeakMap<THREE.InstancedMesh, Pack>>();
   const packed: Batch[] = [];
   const before = scene.onBeforeRender, after = scene.onAfterRender;
+  const watched = new Set<THREE.Object3D>();
+  let indexed: IndexedMesh[] = [];
+  let structureDirty = true;
+  let indexedFixtureVersion = -1;
+  let indexedCanopyVersion = -1;
   let light: THREE.Frustum | null = null;
   let layers = scene.layers;
   let views = new WeakMap<THREE.InstancedMesh, Pack>();
+  const markDirty = (): void => { structureDirty = true; };
+  const rebuildIndex = (): void => {
+    const nextWatched = new Set<THREE.Object3D>();
+    const seenMeshes = new Set<THREE.InstancedMesh>();
+    const nextIndexed: IndexedMesh[] = [];
+    const chain: THREE.Object3D[] = [];
+    const walk = (node: THREE.Object3D): void => {
+      nextWatched.add(node);
+      if (!watched.has(node)) {
+        watched.add(node);
+        node.addEventListener('childadded', markDirty);
+        node.addEventListener('childremoved', markDirty);
+      }
+      if (node instanceof THREE.InstancedMesh && !seenMeshes.has(node)) {
+        const fixture = fixtures.get(node);
+        const travel = canopyTravel(node) ?? (fixture ? 0 : undefined);
+        if (travel !== undefined) {
+          seenMeshes.add(node);
+          nextIndexed.push({ mesh: node, ancestors: chain.slice(), fixture, travel });
+        }
+      }
+      chain.push(node);
+      for (let i = 0; i < node.children.length; i++) {
+        const child = node.children[i];
+        if (child) walk(child);
+      }
+      chain.pop();
+    };
+    for (const root of roots) walk(root);
+    for (const node of watched) {
+      if (nextWatched.has(node)) continue;
+      node.removeEventListener('childadded', markDirty);
+      node.removeEventListener('childremoved', markDirty);
+      watched.delete(node);
+    }
+    indexed = nextIndexed;
+    structureDirty = false;
+    indexedFixtureVersion = fixtureVersion;
+    indexedCanopyVersion = canopyVersion();
+  };
+  rebuildIndex();
   const boundsOf = (mesh: THREE.InstancedMesh, local: THREE.Sphere, travel: number): Bounds => {
     const { instanceMatrix, count, matrixWorld } = mesh;
     let entry = bounds.get(mesh);
@@ -167,13 +222,10 @@ export function instanceViews(scene: THREE.Scene, roots: readonly THREE.Group[],
     entry.placed.copy(matrixWorld);
     return entry;
   };
-  const visit = (object: THREE.Object3D) => {
-    if (!(object instanceof THREE.InstancedMesh) || !object.layers.test(layers) || object.count === 0) return;
+  const visit = ({ mesh: object, fixture, travel }: IndexedMesh) => {
     const local = object.geometry.boundingSphere;
-    const fixture = fixtures.get(object);
+    if (!local) return;
     const attribute = fixture?.attribute;
-    const travel = canopyTravel(object) ?? (fixture ? 0 : undefined);
-    if (travel === undefined || !local) return;
     const { instanceMatrix, instanceColor, count, matrixWorld } = object;
     let pack = views.get(object);
     if (!pack || (instanceColor !== null) !== (pack.colours !== null)) {
@@ -295,7 +347,25 @@ export function instanceViews(scene: THREE.Scene, roots: readonly THREE.Group[],
     packs.set(key, views);
     eyeMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     eye.setFromProjectionMatrix(eyeMatrix, camera.coordinateSystem, camera.reversedDepth);
-    for (const root of roots) root.traverseVisible(visit);
+    if (structureDirty || indexedFixtureVersion !== fixtureVersion || indexedCanopyVersion !== canopyVersion()) {
+      rebuildIndex();
+    }
+    for (let i = 0; i < indexed.length; i++) {
+      const entry = indexed[i];
+      if (!entry) continue;
+      const { mesh, ancestors } = entry;
+      if (!mesh.visible || mesh.count === 0 || !mesh.layers.test(layers)) continue;
+      let visible = true;
+      for (let j = 0; j < ancestors.length; j++) {
+        const ancestor = ancestors[j];
+        if (ancestor && !ancestor.visible) {
+          visible = false;
+          break;
+        }
+      }
+      if (!visible) continue;
+      visit(entry);
+    }
   };
   const end: THREE.Scene['onAfterRender'] = function (this: THREE.Scene, ...args) {
     restore();
@@ -307,6 +377,12 @@ export function instanceViews(scene: THREE.Scene, roots: readonly THREE.Group[],
     restore,
     dispose() {
       restore();
+      for (const node of watched) {
+        node.removeEventListener('childadded', markDirty);
+        node.removeEventListener('childremoved', markDirty);
+      }
+      watched.clear();
+      indexed = [];
       if (scene.onBeforeRender === begin) scene.onBeforeRender = before;
       if (scene.onAfterRender === end) scene.onAfterRender = after;
     },

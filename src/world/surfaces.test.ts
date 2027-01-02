@@ -2,8 +2,23 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import * as THREE from 'three';
+import { textureUploadCacheKey } from '../render/texture-release.ts';
 import { joinKtx2, KTX2, levelSpans } from './ktx2-parts.ts';
-import { replaceImage, sharpenOrder, sharpUrl, SURFACE_NAMES, SURFACES, UNROUGH_SURFACES, surfaceFiles, withRetries } from './surfaces.ts';
+import {
+  alignSurfaceSampler,
+  replaceImage,
+  resetSurfacesForTest,
+  seedSurfaceScanForTest,
+  sharpenOrder,
+  sharpenScan,
+  sharpUrl,
+  SURFACE_NAMES,
+  SURFACES,
+  tiledTexture,
+  UNROUGH_SURFACES,
+  surfaceFiles,
+  withRetries,
+} from './surfaces.ts';
 
 const KTX2_MAGIC = [0xab, 0x4b, 0x54, 0x58, 0x20, 0x32, 0x30, 0xbb];
 const file = (name: string, kind: string): string => `public/${SURFACES.directory}/${name}_${kind}.ktx2`;
@@ -71,4 +86,93 @@ test('a surface load retries with a growing delay, then gives up', async () => {
   assert.deepEqual(waits, [100, 200]);
   calls = -10;
   await assert.rejects(withRetries(flaky, 2, 100, async () => undefined), /cold edge/);
+});
+
+test('compressedScans align sampler cache keys with tiledTexture and clone without bumping source version', (t) => {
+  resetSurfacesForTest();
+  t.after(() => resetSurfacesForTest());
+  const url = `${SURFACES.directory}/asphalt_diff.ktx2`;
+  const held = new THREE.CompressedTexture([{ data: new Uint8Array(16), width: 4, height: 4 }], 4, 4);
+  const initialized: THREE.Texture[] = [];
+  seedSurfaceScanForTest(url, held, undefined, { initTexture(tex) { initialized.push(tex); } });
+  const versionBefore = held.source.version;
+  const tiledA = tiledTexture(url, true, 2, 3);
+  const tiledB = tiledTexture(url, true, 5, 7);
+  assert.equal(held.source.version, versionBefore);
+  assert.equal(textureUploadCacheKey(tiledA), textureUploadCacheKey(held));
+  assert.equal(textureUploadCacheKey(tiledB), textureUploadCacheKey(held));
+  assert.equal(initialized.length, 3);
+  assert.equal(alignSurfaceSampler(new THREE.CompressedTexture([], 1, 1), `${SURFACES.directory}/asphalt_nor_gl.ktx2`).colorSpace, THREE.NoColorSpace);
+});
+
+test('sharpenScan releases shared 2K mipmaps only after every texture in stale uploads and late clones reuse the uploaded GPU entry', async (t) => {
+  resetSurfacesForTest();
+  t.after(() => resetSurfacesForTest());
+  const url = `${SURFACES.directory}/asphalt_diff.ktx2`;
+  const smallBytes = readFileSync(`public/${url}`);
+  const sharpBytes = readFileSync(`public/${sharpUrl(url)}`);
+  t.mock.method(globalThis, 'fetch', async () => new Response(Uint8Array.from(sharpBytes)));
+
+  const held = new THREE.CompressedTexture([{ data: new Uint8Array(16), width: 4, height: 4 }], 4, 4);
+  seedSurfaceScanForTest(url, held, smallBytes);
+  const cloneA = tiledTexture(url, true, 2, 2);
+  const cloneB = tiledTexture(url, true, 4, 4);
+  assert.ok(cloneA instanceof THREE.CompressedTexture && cloneB instanceof THREE.CompressedTexture);
+
+  const wholeMips = [{ data: new Uint8Array(64), width: 8, height: 8 }];
+  const whole = new THREE.CompressedTexture(wholeMips, 8, 8);
+  const initialized: THREE.Texture[] = [];
+  await sharpenScan(url, async () => whole, {
+    initTexture(texture: THREE.Texture) {
+      initialized.push(texture);
+    },
+  });
+
+  assert.equal(initialized.length, 3);
+  assert.ok(wholeMips[0]?.data instanceof Uint8Array);
+  held.onUpdate?.(held);
+  assert.ok(wholeMips[0]?.data instanceof Uint8Array);
+  cloneA.onUpdate?.(cloneA);
+  assert.ok(wholeMips[0]?.data instanceof Uint8Array);
+  cloneB.onUpdate?.(cloneB);
+  assert.equal(wholeMips[0]?.data, null);
+
+  resetSurfacesForTest();
+  const uploadedSources = new Map<unknown, { version: number; keys: Set<string> }>();
+  let gpuUploads = 0;
+  const webglLikeRenderer = {
+    initTexture(texture: THREE.Texture) {
+      const key = textureUploadCacheKey(texture);
+      let entry = uploadedSources.get(texture.source);
+      if (!entry) {
+        entry = { version: -1, keys: new Set() };
+        uploadedSources.set(texture.source, entry);
+      }
+      const forceUpload = !entry.keys.has(key);
+      entry.keys.add(key);
+      if (texture.source.version !== entry.version || forceUpload) {
+        if (texture instanceof THREE.CompressedTexture) {
+          for (const mip of texture.mipmaps) {
+            assert.ok(mip.data instanceof Uint8Array, 'GPU upload must never read null mipmap data');
+          }
+        }
+        gpuUploads += 1;
+        entry.version = texture.source.version;
+        texture.onUpdate?.(texture);
+      }
+    },
+  };
+  const held2 = new THREE.CompressedTexture([{ data: new Uint8Array(16), width: 4, height: 4 }], 4, 4);
+  seedSurfaceScanForTest(url, held2, smallBytes, webglLikeRenderer);
+  assert.equal(gpuUploads, 1);
+  const earlyClone = tiledTexture(url, true, 3, 3);
+  assert.equal(gpuUploads, 1);
+  const whole2Mips = [{ data: new Uint8Array(64), width: 8, height: 8 }];
+  await sharpenScan(url, async () => new THREE.CompressedTexture(whole2Mips, 8, 8), webglLikeRenderer);
+  assert.equal(gpuUploads, 2);
+  assert.equal(whole2Mips[0]?.data, null);
+  const lateClone = tiledTexture(url, true, 9, 9);
+  assert.equal(gpuUploads, 2);
+  assert.equal(lateClone.source, earlyClone.source);
+  assert.equal(textureUploadCacheKey(lateClone), textureUploadCacheKey(held2));
 });

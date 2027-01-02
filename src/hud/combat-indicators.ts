@@ -18,7 +18,6 @@ export const COMBAT_IND = {
   fallbackHeight: 720,
   clearGapPx: 8,
   clearRampPx: 48,
-  clearRefreshSeconds: 0.25,
   arcadeChipId: 'owa-chip',
 } as const;
 
@@ -179,19 +178,226 @@ export function createCombatIndicators(root: HTMLElement): CombatIndicators {
 
   let width = typeof window !== 'undefined' && window.innerWidth > 0 ? window.innerWidth : COMBAT_IND.fallbackWidth;
   let height = typeof window !== 'undefined' && window.innerHeight > 0 ? window.innerHeight : COMBAT_IND.fallbackHeight;
-  if (typeof ResizeObserver === 'function') {
-    new ResizeObserver((entries) => {
-      const rect = entries[0]?.contentRect;
-      if (rect && rect.width > 0 && rect.height > 0) {
-        width = rect.width;
-        height = rect.height;
+  let chipBox: ScreenBox | null = null;
+  let pillHalfW = 0;
+  let pillHalfH = 0;
+  let observedChip: HTMLElement | null = typeof document === 'undefined' ? null : document.getElementById(COMBAT_IND.arcadeChipId);
+  let observedChipParent: HTMLElement | null = null;
+  let observedChipAncestors: HTMLElement[] = [];
+  let observedChipSiblings: HTMLElement[] = [];
+  let chipMeasureQueued = false;
+  const hasResizeObserver = typeof ResizeObserver === 'function';
+
+  const readChipBox = (el: HTMLElement | null): ScreenBox | null => {
+    if (!el) return null;
+    const rect = el.getBoundingClientRect();
+    return rect.width > 0 ? { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom } : null;
+  };
+
+  const readFallbackSizes = (): void => {
+    if (typeof window !== 'undefined') {
+      if (window.innerWidth > 0) width = window.innerWidth;
+      if (window.innerHeight > 0) height = window.innerHeight;
+    }
+    pillHalfW = wp.offsetWidth * 0.5;
+    pillHalfH = wp.offsetHeight * 0.5;
+  };
+
+  const measureChipNow = (): void => {
+    chipMeasureQueued = false;
+    if (!hasResizeObserver) {
+      readFallbackSizes();
+      if (typeof MutationObserver !== 'function' && typeof document !== 'undefined') {
+        observedChip = document.getElementById(COMBAT_IND.arcadeChipId);
       }
-    }).observe(wrap);
-  } else if (typeof window !== 'undefined') {
-    window.addEventListener('resize', () => {
-      width = window.innerWidth;
-      height = window.innerHeight;
-    });
+    }
+    chipBox = readChipBox(observedChip);
+  };
+
+  const scheduleChipMeasure = (): void => {
+    if (hasResizeObserver && !observedChip) return;
+    if (chipMeasureQueued) return;
+    chipMeasureQueued = true;
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(measureChipNow);
+    else measureChipNow();
+  };
+
+  const containsWrap = (el: HTMLElement): boolean =>
+    el === wrap || el === root || (typeof el.contains === 'function' && (el.contains(wrap) || el.contains(root)));
+
+  const collectChipAncestors = (chip: HTMLElement): HTMLElement[] => {
+    const out: HTMLElement[] = [];
+    const docBody = typeof document === 'undefined' ? null : document.body;
+    let cur = chip.parentElement;
+    while (cur) {
+      out.push(cur);
+      if (cur === docBody) break;
+      cur = cur.parentElement;
+    }
+    return out;
+  };
+
+  const collectChipSiblings = (chip: HTMLElement, ancestors: readonly HTMLElement[]): HTMLElement[] => {
+    const out: HTMLElement[] = [];
+    const seen = new Set<HTMLElement>([chip, ...ancestors]);
+    for (const anc of ancestors) {
+      const children = anc.children;
+      if (!children) continue;
+      for (let i = 0; i < children.length; i++) {
+        const child = children[i] as HTMLElement | undefined;
+        if (!child || typeof child !== 'object' || seen.has(child)) continue;
+        if (containsWrap(child)) continue;
+        seen.add(child);
+        out.push(child);
+      }
+    }
+    return out;
+  };
+
+  const resizeObserver = hasResizeObserver
+    ? new ResizeObserver((entries) => {
+        let refreshChip = false;
+        for (const entry of entries) {
+          if (entry.target === wrap) {
+            const rect = entry.contentRect;
+            if (rect.width > 0 && rect.height > 0) {
+              width = rect.width;
+              height = rect.height;
+            }
+            refreshChip = true;
+          } else if (entry.target === wp) {
+            const borderBox = entry.borderBoxSize?.[0];
+            const w = borderBox ? borderBox.inlineSize : entry.contentRect.width;
+            const h = borderBox ? borderBox.blockSize : entry.contentRect.height;
+            pillHalfW = w * 0.5;
+            pillHalfH = h * 0.5;
+          } else if (
+            entry.target === observedChip ||
+            observedChipAncestors.includes(entry.target as HTMLElement) ||
+            observedChipSiblings.includes(entry.target as HTMLElement)
+          ) {
+            refreshChip = true;
+          }
+        }
+        if (refreshChip && observedChip) chipBox = readChipBox(observedChip);
+      })
+    : null;
+
+  const attrObserver = typeof MutationObserver === 'function'
+    ? new MutationObserver(() => { scheduleChipMeasure(); })
+    : null;
+
+  const bindChip = (nextChip: HTMLElement | null, immediate = false): void => {
+    if (resizeObserver) {
+      if (observedChip) resizeObserver.unobserve(observedChip);
+      for (const anc of observedChipAncestors) {
+        if (anc !== wrap && anc !== wp) resizeObserver.unobserve(anc);
+      }
+      for (const sib of observedChipSiblings) {
+        if (sib !== wrap && sib !== wp) resizeObserver.unobserve(sib);
+      }
+    }
+    attrObserver?.disconnect();
+    observedChip = nextChip;
+    observedChipParent = nextChip?.parentElement ?? null;
+    observedChipAncestors = nextChip ? collectChipAncestors(nextChip) : [];
+    observedChipSiblings = nextChip ? collectChipSiblings(nextChip, observedChipAncestors) : [];
+    if (observedChip) {
+      if (resizeObserver) {
+        resizeObserver.observe(observedChip);
+        for (const anc of observedChipAncestors) {
+          if (anc !== wrap && anc !== wp) resizeObserver.observe(anc);
+        }
+        for (const sib of observedChipSiblings) {
+          if (sib !== wrap && sib !== wp) resizeObserver.observe(sib);
+        }
+      }
+      if (attrObserver) {
+        const attrOpts = { attributes: true, attributeFilter: ['style', 'class', 'hidden'] };
+        attrObserver.observe(observedChip, attrOpts);
+        for (const anc of observedChipAncestors) attrObserver.observe(anc, attrOpts);
+        for (const sib of observedChipSiblings) attrObserver.observe(sib, attrOpts);
+      }
+      if (immediate) measureChipNow();
+      else scheduleChipMeasure();
+    } else {
+      chipBox = null;
+    }
+  };
+
+  if (resizeObserver) {
+    resizeObserver.observe(wrap);
+    resizeObserver.observe(wp);
+  }
+  if (observedChip) bindChip(observedChip, true);
+  else if (!resizeObserver) readFallbackSizes();
+
+  if (typeof MutationObserver === 'function' && typeof document !== 'undefined' && document.body) {
+    const docBody = document.body;
+    new MutationObserver((records) => {
+      const nextChip = document.getElementById(COMBAT_IND.arcadeChipId);
+      if (nextChip !== observedChip) {
+        bindChip(nextChip);
+        return;
+      }
+      if (!observedChip) return;
+      if (observedChip.parentElement !== observedChipParent) {
+        bindChip(observedChip);
+        return;
+      }
+      for (const record of records) {
+        const target = record.target;
+        if (observedChipAncestors.includes(target as HTMLElement)) {
+          bindChip(observedChip);
+          return;
+        }
+        if (
+          observedChipParent &&
+          observedChipParent !== docBody &&
+          typeof observedChipParent.contains === 'function' &&
+          observedChipParent.contains(target as Node) &&
+          !(typeof wrap.contains === 'function' && wrap.contains(target as Node))
+        ) {
+          scheduleChipMeasure();
+          return;
+        }
+        if (
+          !hasResizeObserver &&
+          observedChipSiblings.some((sib) => sib === target || (typeof sib.contains === 'function' && sib.contains(target as Node)))
+        ) {
+          scheduleChipMeasure();
+          return;
+        }
+      }
+    }).observe(docBody, { childList: true, subtree: true });
+  }
+
+  if (typeof window !== 'undefined') {
+    const onResize = (): void => {
+      if (!hasResizeObserver) {
+        measureChipNow();
+      } else if (observedChip) {
+        scheduleChipMeasure();
+      }
+    };
+    const onChipTransition = (event: Event): void => {
+      const target = event.target;
+      if (!observedChip || !target || typeof target !== 'object') return;
+      const el = target as HTMLElement;
+      if (
+        el === observedChip ||
+        observedChipAncestors.includes(el) ||
+        observedChipSiblings.includes(el)
+      ) {
+        scheduleChipMeasure();
+      }
+    };
+    window.addEventListener('resize', onResize, { passive: true });
+    window.addEventListener('scroll', scheduleChipMeasure, { passive: true, capture: true });
+    window.addEventListener('transitionend', onChipTransition, { passive: true, capture: true });
+    window.addEventListener('animationend', onChipTransition, { passive: true, capture: true });
+    window.visualViewport?.addEventListener('resize', onResize, { passive: true });
+    window.visualViewport?.addEventListener('scroll', scheduleChipMeasure, { passive: true });
   }
 
   let cursor = 0;
@@ -201,10 +407,7 @@ export function createCombatIndicators(root: HTMLElement): CombatIndicators {
   let lastWpTransform = '';
   let lastArrowTransform = '';
   let lastWpText = '';
-  let clearIn = 0;
-  let chipBox: ScreenBox | null = null;
-  let pillHalfW = 0;
-  let pillHalfH = 0;
+  let lastWpLabel = '';
 
   return {
     element: wrap,
@@ -248,15 +451,6 @@ export function createCombatIndicators(root: HTMLElement): CombatIndicators {
         return;
       }
       const proj = projectWaypoint(waypoint.x, waypoint.y, waypoint.z, camera, width, height);
-      clearIn -= dt;
-      if (clearIn <= 0) {
-        clearIn = COMBAT_IND.clearRefreshSeconds;
-        const chip = typeof document === 'undefined' ? null : document.getElementById(COMBAT_IND.arcadeChipId);
-        const rect = chip?.getBoundingClientRect();
-        chipBox = rect && rect.width > 0 ? { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom } : null;
-        pillHalfW = wp.offsetWidth * 0.5;
-        pillHalfH = wp.offsetHeight * 0.5;
-      }
       const pinX = chipBox ? keepClearOf(proj.x, proj.y, pillHalfW, pillHalfH, chipBox, width) : proj.x;
       const dist = Math.round(Math.hypot(waypoint.x - playerX, waypoint.z - playerZ));
       if (waypoint.kind !== lastWpKind) {
@@ -285,6 +479,10 @@ export function createCombatIndicators(root: HTMLElement): CombatIndicators {
       if (nextText !== lastWpText) {
         lastWpText = nextText;
         wpText.textContent = nextText;
+        if (!hasResizeObserver && waypoint.label !== lastWpLabel) {
+          lastWpLabel = waypoint.label;
+          scheduleChipMeasure();
+        }
       }
     },
   };

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { releaseSceneCompressedTextures } from '../render/texture-release.ts';
 import { loadModel } from './model-loader.ts';
 
 const cachedLoads = new Map<string, Promise<GLTF>>();
@@ -27,6 +28,7 @@ export function loadSharedGltf(url: string): Promise<GLTF> {
   const loading = loadModel(url).then((gltf) => {
     gltf.scene.updateMatrixWorld(true);
     registerTextures(gltf.scene);
+    releaseSceneCompressedTextures(gltf.scene);
     return gltf;
   }).catch((error: unknown) => {
     cachedLoads.delete(url);

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { whenSceneryMayLoad } from '../boot-gate.ts';
 import { modelLoader } from './model-loader.ts';
 import { freezeStaticTransforms } from '../three-kit/freeze-static.ts';
 import { COMPACT_LENGTH, COMPACT_URL } from './traffic-lamps.ts';
@@ -15,6 +16,10 @@ export type SceneryModel = keyof typeof VIEW_DISTANCE;
 
 const UNREFLECTED_MODELS = new Set<SceneryModel>([
   'beacon-reef', 'pine', 'ponderosa-mature', 'ponderosa-young', 'ponderosa-seedling',
+]);
+
+export const DEFERRED_SCENERY_MODELS: ReadonlySet<SceneryModel> = new Set<SceneryModel>([
+  'register', 'refuse-bin', 'cone', 'delivery-box', 'hydrant',
 ]);
 
 export interface SceneryPlacement {
@@ -38,10 +43,11 @@ function loadModel(model: SceneryModel): Promise<THREE.Group> {
   const existing = assets.get(model);
   if (existing) return existing;
   const url = model === 'parked-sedan' ? COMPACT_URL : `models/scenery/${model}.glb`;
-  const loading = modelLoader().loadAsync(url).then(({ scene }) => {
+  const run = (): Promise<THREE.Group> => modelLoader().loadAsync(url).then(({ scene }) => {
     scene.updateMatrixWorld(true);
     return scene;
-  }).catch((error: unknown) => {
+  });
+  const loading = (DEFERRED_SCENERY_MODELS.has(model) ? whenSceneryMayLoad().then(run) : run()).catch((error: unknown) => {
     assets.delete(model);
     throw error;
   });

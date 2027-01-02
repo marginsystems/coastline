@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { skyShares } from './sky-bridge.ts';
 import { PROBE_FORMAT, type decodeStreetProbes } from './street-probe-data.ts';
+import { releaseAfterUpload } from './texture-release.ts';
 
 export const STREET_PROBES = {
   file: 'models/scenery/malibu-street.bin',
@@ -70,7 +71,7 @@ export function streetProbeTexture({ grid, data }: Volume): THREE.DataArrayTextu
   texture.generateMipmaps = false;
   texture.flipY = false;
   texture.needsUpdate = true;
-  return texture;
+  return releaseAfterUpload(texture);
 }
 
 async function readVolume(signal: AbortSignal): Promise<void> {

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { releaseAfterUpload } from '../render/texture-release.ts';
 
 const FINISH = {
   file: 'textures/car-finish.bin',
@@ -49,7 +50,7 @@ export function finishTexture(pixels: Uint8Array<ArrayBuffer>, edge: number): TH
   texture.magFilter = THREE.LinearFilter;
   texture.anisotropy = FINISH.anisotropy;
   texture.needsUpdate = true;
-  return texture;
+  return releaseAfterUpload(texture);
 }
 
 async function readFinish(): Promise<THREE.DataArrayTexture> {

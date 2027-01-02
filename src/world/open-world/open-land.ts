@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { releaseAfterUpload } from '../../render/texture-release.ts';
 import { hillsHeightAt } from '../../../sim/world/mound-height.ts';
 import { onAnyRoad } from '../../../sim/world/roads.ts';
 import type { Bounds } from '../../../sim/world/neighborhoods.ts';
@@ -92,6 +93,7 @@ function surveyed(world: World): { readonly land: OpenLand; readonly map: THREE.
   map.magFilter = map.minFilter = THREE.LinearFilter;
   map.unpackAlignment = 1;
   map.needsUpdate = true;
+  releaseAfterUpload(map);
   const survey = { land, map };
   surveys.set(world, survey);
   return survey;

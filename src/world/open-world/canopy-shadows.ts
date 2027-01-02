@@ -10,7 +10,9 @@ const CANOPY = {
 export const SHADOW_TAIL = { prop: 0.5, pickup: 1.5 } as const;
 
 const travelByMesh = new WeakMap<THREE.InstancedMesh, number>();
+let travelVersion = 0;
 export const canopyTravel = (mesh: THREE.InstancedMesh) => travelByMesh.get(mesh);
+export const canopyVersion = (): number => travelVersion;
 
 export function shadowDistance(x: number, y: number, z: number): number {
   const [sx, sy, sz] = TOWN_SUN;
@@ -46,6 +48,7 @@ export function limitShadowTail(mesh: THREE.InstancedMesh, pad = 0): void {
 
 export function swaysWithin(mesh: THREE.InstancedMesh, travel: number): THREE.InstancedMesh {
   travelByMesh.set(mesh, travel);
+  travelVersion += 1;
   return mesh;
 }
 

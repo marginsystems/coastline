@@ -1,8 +1,13 @@
 import { localAssets } from '../local-assets.ts';
 import type { VoiceSound } from './citizen-voices.ts';
 import { radioTrackUrls, type RadioTrack } from './radio.ts';
-import { ALL_SOUNDS, engineMix, LOBBY_MUSIC, LOOP_SOUNDS, MEME_MUSIC, RACE_MUSIC, soundUrls, type LoopSound, type MusicSound, type ShotSound, type SoundName } from './sounds.ts';
+import { engineMix, LOBBY_MUSIC, LOOP_SOUNDS, MEME_MUSIC, RACE_MUSIC, SHOT_SOUNDS, soundUrls, type LoopSound, type MusicSound, type ShotSound, type SoundName } from './sounds.ts';
 import { SPEECH } from './speech-channel.ts';
+
+export const AUDIO_BUDGET = {
+  bootDecodeConcurrency: 5,
+  maxSpeechBuffers: 12,
+} as const;
 
 export const MIX = {
   master: 0.85,
@@ -105,6 +110,12 @@ interface LoopVoice {
   readonly gain: GainNode;
 }
 
+interface PlayingTrack {
+  readonly key: string;
+  readonly voice: LoopVoice;
+  readonly evict: (() => void) | null;
+}
+
 interface Rig {
   readonly context: AudioContext;
   readonly sfx: GainNode;
@@ -127,6 +138,37 @@ interface RadioRequest {
 
 const clamp01 = (x: number): number => Math.min(1, Math.max(0, x));
 const ENGINE_LAYERS: readonly LoopSound[] = LOOP_SOUNDS.filter((name) => name.startsWith('engine'));
+const BOOT_SOUNDS: readonly SoundName[] = [...LOOP_SOUNDS, ...SHOT_SOUNDS];
+
+export function cacheSpeechBuffer(
+  cache: Map<string, AudioBuffer>,
+  url: string,
+  buffer: AudioBuffer,
+  maxEntries: number = AUDIO_BUDGET.maxSpeechBuffers,
+): void {
+  if (cache.has(url)) cache.delete(url);
+  cache.set(url, buffer);
+  while (cache.size > maxEntries) {
+    const oldest = cache.keys().next().value;
+    if (oldest === undefined) break;
+    cache.delete(oldest);
+  }
+}
+
+export async function runWithConcurrency<T>(
+  items: readonly T[],
+  limit: number,
+  worker: (item: T) => Promise<void>,
+): Promise<void> {
+  let cursor = 0;
+  const count = Math.max(1, Math.min(limit, items.length));
+  await Promise.all(Array.from({ length: count }, async () => {
+    while (cursor < items.length) {
+      const item = items[cursor++];
+      if (item !== undefined) await worker(item);
+    }
+  }));
+}
 
 export function musicDuckGain(boosting: boolean, pursuit: number): number {
   const duck = (boosting ? MIX.nitroMusicDuck : 0) + clamp01(pursuit) * MIX.pursuitMusicDuck;
@@ -214,10 +256,12 @@ export function createAudio(): GameAudio {
   let volume = 1;
   let muted = false;
   let held = false;
-  let playing: { readonly key: string; readonly voice: LoopVoice } | null = null;
+  let playing: PlayingTrack | null = null;
   let raceTurn = 0;
   let radioWanted: RadioRequest | null = null;
   let radioLoadToken = 0;
+  let musicLoadToken = 0;
+  const failedMusic = new Set<MusicSound>();
 
   async function decodeUrls(context: AudioContext, urls: readonly string[]): Promise<AudioBuffer | null> {
     for (const url of urls) {
@@ -258,11 +302,15 @@ export function createAudio(): GameAudio {
   function fadeOutPlaying(active: Rig): void {
     if (!playing) return;
     const now = active.context.currentTime;
-    const old = playing.voice;
-    old.source.onended = null;
-    old.gain.gain.setTargetAtTime(0, now, MIX.musicFadeSeconds);
-    old.source.stop(now + MIX.musicFadeSeconds * 6);
+    const old = playing;
     playing = null;
+    old.voice.gain.gain.setTargetAtTime(0, now, MIX.musicFadeSeconds);
+    old.voice.source.onended = () => {
+      old.voice.source.disconnect();
+      old.voice.gain.disconnect();
+      old.evict?.();
+    };
+    old.voice.source.stop(now + MIX.musicFadeSeconds * 6);
   }
 
   function setLoop(name: LoopSound, nextVolume: number, rate = 1): void {
@@ -280,15 +328,23 @@ export function createAudio(): GameAudio {
     const voice = startBuffer(active, buffer, active.radio, request.loop, request.liveOffsetSeconds);
     const now = active.context.currentTime;
     voice.gain.gain.setTargetAtTime(1, now, MIX.musicFadeSeconds);
+    const evict = (): void => {
+      if (playing?.key !== key && radioWanted?.track.id !== request.track.id) {
+        radioBuffers.delete(request.track.id);
+      }
+    };
     if (!request.loop) {
       voice.source.onended = () => {
+        voice.source.disconnect();
+        voice.gain.disconnect();
         if (playing?.voice === voice) {
           playing = null;
           request.onEnded(false);
         }
+        evict();
       };
     }
-    playing = { key, voice };
+    playing = { key, voice, evict };
   }
 
   function applyRadio(active: Rig): void {
@@ -319,24 +375,56 @@ export function createAudio(): GameAudio {
     });
   }
 
+  function playLoadedMusic(active: Rig, name: MusicSound, buffer: AudioBuffer): void {
+    const key = `music:${name}`;
+    if (playing && playing.key === key) return;
+    fadeOutPlaying(active);
+    const voice = startBuffer(active, buffer, active.music, true);
+    voice.gain.gain.setTargetAtTime(1, active.context.currentTime, MIX.musicFadeSeconds);
+    playing = {
+      key,
+      voice,
+      evict: () => {
+        if (playing?.key !== key) buffers.delete(name);
+      },
+    };
+  }
+
   function applyMusic(): void {
     if (!rig || !loaded) return;
     const active = rig;
     if (mood === 'radio') {
+      musicLoadToken += 1;
       applyRadio(active);
       return;
     }
+    radioLoadToken += 1;
     const candidates = mood === 'lobby' ? LOBBY_MUSIC : mood === 'race' ? RACE_MUSIC : mood === 'meme' ? MEME_MUSIC : [];
-    const available = candidates.filter((name) => buffers.has(name));
+    const available = candidates.filter((name) => !failedMusic.has(name));
     const wanted = available.length > 0 ? available[mood === 'race' || mood === 'meme' ? raceTurn % available.length : 0] ?? null : null;
     const wantedKey = wanted ? `music:${wanted}` : null;
     if (playing && playing.key === wantedKey) return;
-    fadeOutPlaying(active);
-    if (!wanted || !wantedKey) return;
-    const voice = startLoop(active, wanted, active.music);
-    if (!voice) return;
-    voice.gain.gain.setTargetAtTime(1, active.context.currentTime, MIX.musicFadeSeconds);
-    playing = { key: wantedKey, voice };
+    if (!wanted) {
+      musicLoadToken += 1;
+      fadeOutPlaying(active);
+      return;
+    }
+    const cached = buffers.get(wanted);
+    if (cached) {
+      playLoadedMusic(active, wanted, cached);
+      return;
+    }
+    const token = ++musicLoadToken;
+    void decodeUrls(active.context, soundUrls(wanted, localSounds)).then((decoded) => {
+      if (token !== musicLoadToken || mood === 'radio' || mood === 'off' || !rig) return;
+      if (!decoded) {
+        failedMusic.add(wanted);
+        applyMusic();
+        return;
+      }
+      buffers.set(wanted, decoded);
+      playLoadedMusic(rig, wanted, decoded);
+    });
   }
 
   function settle(context: AudioContext): void {
@@ -345,7 +433,7 @@ export function createAudio(): GameAudio {
 
   async function boot(active: Rig): Promise<void> {
     localSounds = (await localAssets()).sounds;
-    await Promise.all(ALL_SOUNDS.map((name) => load(active.context, name, localSounds)));
+    await runWithConcurrency(BOOT_SOUNDS, AUDIO_BUDGET.bootDecodeConcurrency, (name) => load(active.context, name, localSounds));
     availableLoops.length = 0;
     for (const name of LOOP_SOUNDS) {
       const bus = name === 'rain-loop' || name === 'rain-heavy-loop' || name === 'wind-loop'
@@ -488,14 +576,19 @@ export function createAudio(): GameAudio {
         source.start();
       };
       const ready = speechBuffers.get(url);
-      if (!rig || ready) {
-        speak(ready ?? null);
+      if (ready) {
+        cacheSpeechBuffer(speechBuffers, url, ready, AUDIO_BUDGET.maxSpeechBuffers);
+        speak(ready);
+        return;
+      }
+      if (!rig) {
+        speak(null);
         return;
       }
       const { context } = rig, asked = context.currentTime;
       void decodeUrls(context, [url]).then((buffer) => {
         if (!buffer) return;
-        speechBuffers.set(url, buffer);
+        cacheSpeechBuffer(speechBuffers, url, buffer, AUDIO_BUDGET.maxSpeechBuffers);
         if (context.currentTime - asked < SPEECH.loadWait) speak(buffer);
       });
     },
